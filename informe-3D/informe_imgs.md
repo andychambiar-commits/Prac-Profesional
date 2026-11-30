@@ -1,0 +1,1 @@
+![diagram](./informe_imgs-1.png)

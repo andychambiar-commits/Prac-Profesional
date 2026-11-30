@@ -10,7 +10,7 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "Proyecto base en **JavaScript moderno (ES Modules)** sin Docker ni TypeScript, pensado como plantilla limpia para un curso universitario práctico.",
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
@@ -20,5 +20,13 @@
   },
   "devDependencies": {
     "prisma": "^7.10.1"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andychambiar-commits/Prac-Profesional.git"
+  },
+  "bugs": {
+    "url": "https://github.com/andychambiar-commits/Prac-Profesional/issues"
+  },
+  "homepage": "https://github.com/andychambiar-commits/Prac-Profesional#readme"
 }
