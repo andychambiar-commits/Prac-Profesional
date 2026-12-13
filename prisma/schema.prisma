@@ -6,10 +6,236 @@ datasource db {
   provider = "postgresql"
 }
 
-model User {
-  id        Int      @id @default(autoincrement())
-  email     String   @unique
-  name      String
-  password  String
-  createdAt DateTime @default(now())
+// ==========================================
+// ENUMS DEL SISTEMA FORGE3D STUDIO
+// ==========================================
+
+enum Rol {
+  CLIENTE
+  ADMIN_DISENADOR
+}
+
+enum TipoProducto {
+  DIGITAL
+  FISICO
+}
+
+enum Tecnologia {
+  FDM
+  RESINA
+}
+
+enum TipoCotizacion {
+  IMPRESION
+  DISENO_MEDIDA
+}
+
+enum EstadoCotizacion {
+  PENDIENTE
+  COTIZADO
+  APROBADO
+  RECHAZADO
+}
+
+enum EstadoPago {
+  PENDIENTE
+  PAGADO
+  FALLIDO
+}
+
+enum EstadoPedido {
+  RECIBIDO
+  EN_PRODUCCION
+  LISTO
+  ENTREGADO
+}
+
+enum TipoEntrega {
+  DESCARGA
+  RETIRO
+  ENVIO
+}
+
+enum Acabado {
+  CRUDO
+  LIJADO
+  PINTADO
+}
+
+enum MetodoPago {
+  QR
+  TARJETA
+  TRANSFERENCIA
+}
+
+enum EstadoVerificacionPago {
+  PENDIENTE
+  VERIFICADO
+}
+
+enum EstadoImpresora {
+  DISPONIBLE
+  IMPRIMIENDO
+  MANTENIMIENTO
+}
+
+enum EstadoOrdenImpresion {
+  EN_COLA
+  IMPRIMIENDO
+  POSTPROCESO
+  TERMINADO
+}
+
+// ==========================================
+// MODELOS (9 ENTIDADES)
+// ==========================================
+
+model Usuario {
+  id           Int          @id @default(autoincrement())
+  nombre       String
+  email        String       @unique
+  passwordHash String       @map("password_hash")
+  rol          Rol          @default(CLIENTE)
+  telefono     String?
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  cotizaciones Cotizacion[]
+  pedidos      Pedido[]
+
+  @@map("usuario")
+}
+
+model Producto {
+  id            Int             @id @default(autoincrement())
+  titulo        String
+  descripcion   String          @db.Text
+  tipo          TipoProducto
+  categoria     String
+  precioBase    Decimal         @map("precio_base") @db.Decimal(10, 2)
+  urlArchivoStl String?         @map("url_archivo_stl")
+  imagenUrl     String?         @map("imagen_url")
+  stockFisico   Int             @default(0) @map("stock_fisico")
+  activo        Boolean         @default(true)
+
+  detalles      DetallePedido[]
+
+  @@map("producto")
+}
+
+model Material {
+  id              Int              @id @default(autoincrement())
+  nombre          String
+  tecnologia      Tecnologia
+  color           String
+  costoPorGramo   Decimal          @map("costo_por_gramo") @db.Decimal(10, 4)
+  stockGramos     Decimal          @default(0) @map("stock_gramos") @db.Decimal(10, 2)
+
+  cotizaciones    Cotizacion[]
+  ordenesImpresion OrdenImpresion[]
+
+  @@map("material")
+}
+
+model Cotizacion {
+  id                Int              @id @default(autoincrement())
+  usuarioId         Int              @map("usuario_id")
+  materialId        Int?             @map("material_id")
+  tipo              TipoCotizacion
+  descripcion       String?          @db.Text
+  urlArchivoRef     String?          @map("url_archivo_ref")
+  alturaCapaMm      Decimal?         @map("altura_capa_mm") @db.Decimal(4, 2)
+  rellenoPct        Int?             @map("relleno_pct")
+  pesoEstimadoG     Decimal?         @map("peso_estimado_g") @db.Decimal(10, 2)
+  tiempoEstimadoMin Int?             @map("tiempo_estimado_min")
+  precioFinal       Decimal?         @map("precio_final") @db.Decimal(10, 2)
+  estado            EstadoCotizacion @default(PENDIENTE)
+  createdAt         DateTime         @default(now()) @map("created_at")
+
+  usuario           Usuario          @relation(fields: [usuarioId], references: [id])
+  material          Material?        @relation(fields: [materialId], references: [id])
+  pedido            Pedido?
+
+  @@map("cotizacion")
+}
+
+model Pedido {
+  id              Int              @id @default(autoincrement())
+  usuarioId       Int              @map("usuario_id")
+  cotizacionId    Int?             @unique @map("cotizacion_id")
+  total           Decimal          @db.Decimal(10, 2)
+  estadoPago      EstadoPago       @default(PENDIENTE) @map("estado_pago")
+  estadoGeneral   EstadoPedido     @default(RECIBIDO) @map("estado_general")
+  tipoEntrega     TipoEntrega      @map("tipo_entrega")
+  direccionEnvio  String?          @map("direccion_envio")
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  usuario         Usuario          @relation(fields: [usuarioId], references: [id])
+  cotizacion      Cotizacion?      @relation(fields: [cotizacionId], references: [id])
+  detalles        DetallePedido[]
+  pago            Pago?
+  ordenesImpresion OrdenImpresion[]
+
+  @@map("pedido")
+}
+
+model DetallePedido {
+  id             Int       @id @default(autoincrement())
+  pedidoId       Int       @map("pedido_id")
+  productoId     Int       @map("producto_id")
+  cantidad       Int       @default(1)
+  precioUnitario Decimal   @map("precio_unitario") @db.Decimal(10, 2)
+  colorElegido   String?   @map("color_elegido")
+  acabado        Acabado?  @default(CRUDO)
+
+  pedido         Pedido    @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  producto       Producto  @relation(fields: [productoId], references: [id])
+
+  @@map("detalle_pedido")
+}
+
+model Pago {
+  id             Int                    @id @default(autoincrement())
+  pedidoId       Int                    @unique @map("pedido_id")
+  metodo         MetodoPago
+  monto          Decimal                @db.Decimal(10, 2)
+  comprobanteUrl String?                @map("comprobante_url")
+  estado         EstadoVerificacionPago @default(PENDIENTE)
+  fechaPago      DateTime?              @map("fecha_pago")
+
+  pedido         Pedido                 @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@map("pago")
+}
+
+model Impresora {
+  id              Int              @id @default(autoincrement())
+  nombre          String
+  modelo          String
+  tecnologia      Tecnologia
+  estado          EstadoImpresora  @default(DISPONIBLE)
+  endpointApi     String?          @map("endpoint_api")
+
+  ordenesImpresion OrdenImpresion[]
+
+  @@map("impresora")
+}
+
+model OrdenImpresion {
+  id           Int                  @id @default(autoincrement())
+  pedidoId     Int                  @map("pedido_id")
+  impresoraId  Int?                 @map("impresora_id")
+  materialId   Int?                 @map("material_id")
+  archivoGcode String?              @map("archivo_gcode")
+  progresoPct  Decimal              @default(0) @map("progreso_pct") @db.Decimal(5, 2)
+  capaActual   Int                  @default(0) @map("capa_actual")
+  totalCapas   Int                  @default(0) @map("total_capas")
+  estado       EstadoOrdenImpresion @default(EN_COLA)
+  inicioEn     DateTime?            @map("inicio_en")
+  finEstimado  DateTime?            @map("fin_estimado")
+
+  pedido       Pedido               @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  impresora    Impresora?           @relation(fields: [impresoraId], references: [id])
+  material     Material?            @relation(fields: [materialId], references: [id])
+
+  @@map("orden_impresion")
 }

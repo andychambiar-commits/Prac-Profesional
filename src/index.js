@@ -3,12 +3,21 @@ import express from "express";
 import cors from "cors";
 import prisma from "./lib/prisma.js";
 
+// Rutas por módulo
+import authRoutes from "./routes/auth.routes.js";
+import usuariosRoutes from "./routes/usuarios.routes.js";
+import path from "path";
+import productosRoutes from "./routes/productos.routes.js";
+import materialesRoutes from "./routes/materiales.routes.js";
+import cotizacionesRoutes from "./routes/cotizaciones.routes.js";
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Middlewares globales
 app.use(cors());
 app.use(express.json());
+app.use("/uploads/imagenes", express.static(path.resolve("uploads", "imagenes")));
 
 // Endpoint de salud para verificar el servidor y la conexión a Neon
 app.get("/api/health", async (_req, res) => {
@@ -29,6 +38,20 @@ app.get("/api/health", async (_req, res) => {
   }
 });
 
+// Módulo 1: Usuarios y Autenticación
+app.use("/api/auth", authRoutes);
+app.use("/api/usuarios", usuariosRoutes);
+// Módulo 2: Catálogo y Tienda Dual
+app.use("/api/productos", productosRoutes);
+// Módulo 3: Cotización y Diseño a Medida (y catálogo de materiales)
+app.use("/api/materiales", materialesRoutes);
+app.use("/api/cotizaciones", cotizacionesRoutes);
+// Ruta 404 para endpoints inexistentes
+app.use((_req, res) => {
+  res.status(404).json({ message: "Ruta no encontrada." });
+});
+
 app.listen(PORT, () => {
   console.log(`Servidor corriendo en http://localhost:${PORT}`);
 });
+
