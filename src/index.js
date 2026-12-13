@@ -10,7 +10,9 @@ import path from "path";
 import productosRoutes from "./routes/productos.routes.js";
 import materialesRoutes from "./routes/materiales.routes.js";
 import cotizacionesRoutes from "./routes/cotizaciones.routes.js";
-
+import pedidosRoutes from "./routes/pedidos.routes.js";
+import pagosRoutes from "./routes/pagos.routes.js";
+import tallerRoutes from "./routes/taller.routes.js";
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -46,6 +48,12 @@ app.use("/api/productos", productosRoutes);
 // Módulo 3: Cotización y Diseño a Medida (y catálogo de materiales)
 app.use("/api/materiales", materialesRoutes);
 app.use("/api/cotizaciones", cotizacionesRoutes);
+// Módulo 4: Pedidos, Pagos y Entregas
+app.use("/api/pedidos", pedidosRoutes);
+app.use("/api/pagos", pagosRoutes);
+// Módulo 5: Taller, Impresoras e Inventario
+app.use("/api/taller", tallerRoutes);
+
 // Ruta 404 para endpoints inexistentes
 app.use((_req, res) => {
   res.status(404).json({ message: "Ruta no encontrada." });

@@ -119,3 +119,80 @@ export const subirArchivoCotizacion = (req, res, next) => {
     next();
   });
 };
+
+// ==========================================
+// 3. SUBIDA DE COMPROBANTES DE PAGO (MÓDULO 4)
+// ==========================================
+const DIR_COMPROBANTES = path.resolve("uploads", "comprobantes");
+fs.mkdirSync(DIR_COMPROBANTES, { recursive: true });
+
+const EXT_COMPROBANTES = [".jpg", ".jpeg", ".png", ".webp", ".pdf"];
+
+const storageComprobantes = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, DIR_COMPROBANTES),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    cb(null, `pago-${Date.now()}-${Math.round(Math.random() * 1e6)}${ext}`);
+  },
+});
+
+const uploaderComprobante = multer({
+  storage: storageComprobantes,
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (EXT_COMPROBANTES.includes(ext)) return cb(null, true);
+    return cb(new Error("El comprobante debe ser .jpg, .jpeg, .png, .webp o .pdf."));
+  },
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+export const subirComprobantePago = (req, res, next) => {
+  uploaderComprobante.single("comprobante")(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      return res.status(400).json({ message: `Error al subir comprobante: ${err.message}` });
+    }
+    if (err) {
+      return res.status(400).json({ message: err.message });
+    }
+    next();
+  });
+};
+// ==========================================
+// 4. SUBIDA DE ARCHIVOS .GCODE (MÓDULO 5)
+// ==========================================
+const DIR_GCODES = path.resolve("uploads", "gcodes");
+fs.mkdirSync(DIR_GCODES, { recursive: true });
+
+const storageGcodes = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, DIR_GCODES),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const base = path
+      .basename(file.originalname, ext)
+      .replace(/[^a-zA-Z0-9_-]/g, "_")
+      .slice(0, 40);
+    cb(null, `${base}-${Date.now()}${ext}`);
+  },
+});
+
+const uploaderGcode = multer({
+  storage: storageGcodes,
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if ([".gcode", ".gco", ".g"].includes(ext)) return cb(null, true);
+    return cb(new Error("El archivo de taller debe ser .gcode, .gco o .g."));
+  },
+  limits: { fileSize: 100 * 1024 * 1024 },
+});
+
+export const subirGcodeOrden = (req, res, next) => {
+  uploaderGcode.single("gcode")(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      return res.status(400).json({ message: `Error al subir .gcode: ${err.message}` });
+    }
+    if (err) {
+      return res.status(400).json({ message: err.message });
+    }
+    next();
+  });
+};
