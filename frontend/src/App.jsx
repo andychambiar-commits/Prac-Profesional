@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { CartProvider } from "./context/CartContext";
+import { Loader2 } from "lucide-react";
 import Navbar from "./components/Navbar";
 import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
@@ -13,7 +14,14 @@ import AdminPage from "./pages/AdminPage";
 
 function RutaProtegida({ children, soloAdmin = false }) {
   const { usuario, cargando, esAdmin } = useAuth();
-  if (cargando) return null;
+  if (cargando) {
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-muted">
+        <Loader2 className="w-6 h-6 text-accent animate-spin" />
+        <span className="text-xs">Verificando sesión...</span>
+      </div>
+    );
+  }
   if (!usuario) return <Navigate to="/login" replace />;
   if (soloAdmin && !esAdmin) return <Navigate to="/" replace />;
   return children;
