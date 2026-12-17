@@ -20,8 +20,10 @@ import {
   Shield,
   Cpu,
   ArrowUpRight,
+  Radio,
 } from "lucide-react";
 import api from "../api/client";
+import { useAuth } from "../context/AuthContext";
 import IniciarOrdenModal from "../components/IniciarOrdenModal";
 
 const ESTILO_IMPRESORA = {
@@ -38,7 +40,8 @@ const ESTILO_ORDEN = {
 };
 
 export default function AdminPage() {
-  const [tab, setTab] = useState("dashboard"); // dashboard | ordenes | impresoras | materiales | usuarios
+  const { usuario: adminActual } = useAuth();
+  const [tab, setTab] = useState("dashboard");
 
   const [dashboard, setDashboard] = useState(null);
   const [ordenes, setOrdenes] = useState([]);
@@ -51,10 +54,8 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [notificacion, setNotificacion] = useState("");
 
-  // Modal iniciar impresión
   const [ordenIniciar, setOrdenIniciar] = useState(null);
 
-  // Formulario nueva impresora
   const [formImp, setFormImp] = useState({
     nombre: "",
     modelo: "",
@@ -62,7 +63,6 @@ export default function AdminPage() {
     endpointApi: "",
   });
 
-  // Formulario nuevo material
   const [formMat, setFormMat] = useState({
     nombre: "",
     tecnologia: "FDM",
@@ -71,7 +71,6 @@ export default function AdminPage() {
     stockGramos: "1000",
   });
 
-  // Recarga rápida de material { [materialId]: gramos }
   const [recargaInput, setRecargaInput] = useState({});
 
   const mostrarAviso = (msg) => {
@@ -111,27 +110,45 @@ export default function AdminPage() {
     cargarTodo();
   }, [cargarTodo]);
 
-  // Enviar avance de telemetría (útil para pruebas/defensa o actualización manual)
-  const handleEnviarTelemetria = async (orden, nuevoProgreso) => {
+  // Actualización en vivo cada 3 segundos mientras haya impresiones activas
+  const hayOrdenImprimiendo = ordenes.some((o) => o.estado === "IMPRIMIENDO");
+
+  useEffect(() => {
+    if (!hayOrdenImprimiendo) return;
+    const intervalo = setInterval(async () => {
+      try {
+        const [dashRes, ordRes, impRes] = await Promise.all([
+          api.get("/taller/dashboard"),
+          api.get("/taller/ordenes", {
+            params: filtroOrden ? { estado: filtroOrden } : {},
+          }),
+          api.get("/taller/impresoras"),
+        ]);
+        setDashboard(dashRes.data);
+        setOrdenes(ordRes.data);
+        setImpresoras(impRes.data);
+      } catch {
+        // Silencioso en actualización de fondo
+      }
+    }, 3000);
+    return () => clearInterval(intervalo);
+  }, [hayOrdenImprimiendo, filtroOrden]);
+
+  const handleActivarSimulacion = async (ordenId) => {
     setError("");
-    const pct = Math.min(100, Math.max(0, nuevoProgreso));
-    const capaCalculada = Math.round(((orden.totalCapas || 200) * pct) / 100);
     try {
-      const { data } = await api.post("/taller/telemetria", {
-        ordenId: orden.id,
-        progresoPct: pct,
-        capaActual: capaCalculada,
+      const { data } = await api.post(`/taller/ordenes/${ordenId}/simular`, {
+        duracionSegundos: 30,
       });
       mostrarAviso(data.message);
       cargarTodo();
     } catch (err) {
       setError(
-        err.response?.data?.message || "No se pudo actualizar la telemetría."
+        err.response?.data?.message || "No se pudo activar la simulación."
       );
     }
   };
 
-  // Finalizar post-procesado de una orden
   const handleFinalizarOrden = async (ordenId) => {
     setError("");
     try {
@@ -145,7 +162,6 @@ export default function AdminPage() {
     }
   };
 
-  // Registrar nueva impresora
   const handleCrearImpresora = async (e) => {
     e.preventDefault();
     setError("");
@@ -161,7 +177,6 @@ export default function AdminPage() {
     }
   };
 
-  // Cambiar estado de impresora (DISPONIBLE <-> MANTENIMIENTO)
   const handleCambiarEstadoImpresora = async (imp, nuevoEstado) => {
     setError("");
     try {
@@ -175,7 +190,6 @@ export default function AdminPage() {
     }
   };
 
-  // Crear material
   const handleCrearMaterial = async (e) => {
     e.preventDefault();
     setError("");
@@ -201,7 +215,6 @@ export default function AdminPage() {
     }
   };
 
-  // Recargar gramos de un material
   const handleRecargarMaterial = async (materialId) => {
     const gramos = Number(recargaInput[materialId] || 1000);
     if (Number.isNaN(gramos) || gramos <= 0) {
@@ -221,7 +234,6 @@ export default function AdminPage() {
     }
   };
 
-  // Cambiar rol de usuario
   const handleCambiarRol = async (usuarioId, nuevoRol) => {
     setError("");
     try {
@@ -255,13 +267,21 @@ export default function AdminPage() {
           </p>
         </div>
 
-        <button
-          onClick={cargarTodo}
-          className="self-start sm:self-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-secondary border border-surface-border text-xs font-semibold text-muted hover:text-ink cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Sincronizar taller</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {hayOrdenImprimiendo && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent/15 border border-accent/40 text-accent text-xs font-semibold">
+              <Radio className="w-3.5 h-3.5 animate-pulse" />
+              <span>Telemetría activa</span>
+            </span>
+          )}
+          <button
+            onClick={cargarTodo}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-secondary border border-surface-border text-xs font-semibold text-muted hover:text-ink cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Sincronizar taller</span>
+          </button>
+        </div>
       </div>
 
       {notificacion && (
@@ -278,7 +298,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* Navegación por pestañas */}
+      {/* Pestañas */}
       <div className="flex flex-wrap gap-2 p-1.5 rounded-xl bg-secondary border border-surface-border">
         {pestanas.map(({ id, etiqueta, icon: Icon }) => {
           const activa = tab === id;
@@ -302,9 +322,7 @@ export default function AdminPage() {
         })}
       </div>
 
-      {/* ==================================================
-          TAB 1: DASHBOARD KPI
-         ================================================== */}
+      {/* TAB 1: DASHBOARD KPI */}
       {tab === "dashboard" && (
         <div className="space-y-6">
           {cargando || !dashboard ? (
@@ -318,7 +336,6 @@ export default function AdminPage() {
             </div>
           ) : (
             <>
-              {/* Tarjetas KPI */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="rounded-xl bg-secondary border border-surface-border p-5 space-y-2">
                   <div className="flex items-center justify-between text-xs text-muted">
@@ -383,7 +400,6 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* Estado de Granja + Alertas de Material */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-7 rounded-2xl bg-secondary border border-surface-border p-6 space-y-4">
                   <div className="flex items-center justify-between">
@@ -479,9 +495,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* ==================================================
-          TAB 2: COLA Y ÓRDENES DE PRODUCCIÓN
-         ================================================== */}
+      {/* TAB 2: COLA Y ÓRDENES DE PRODUCCIÓN */}
       {tab === "ordenes" && (
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
@@ -525,8 +539,8 @@ export default function AdminPage() {
                           <span className="text-base font-bold text-ink">
                             Orden #{orden.id}
                           </span>
-                          <span className="text-xs text-muted">
-                            (Pedido #{orden.pedidoId})
+                          <span className="px-2 py-0.5 rounded bg-dominant border border-surface-border text-[11px] font-mono text-muted">
+                            Ref: F3D-{String(orden.pedidoId).padStart(4, "0")}
                           </span>
                           <span
                             className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold uppercase ${
@@ -583,26 +597,21 @@ export default function AdminPage() {
                           </button>
                         )}
 
-                        {orden.estado === "IMPRIMIENDO" && (
-                          <>
+                        {orden.estado === "IMPRIMIENDO" &&
+                          (orden.simulacionActiva ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent/15 border border-accent/40 text-accent text-xs font-semibold">
+                              <Radio className="w-3.5 h-3.5 animate-pulse" />
+                              <span>Telemetría en vivo...</span>
+                            </span>
+                          ) : (
                             <button
-                              onClick={() =>
-                                handleEnviarTelemetria(orden, pct + 25)
-                              }
-                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-dominant border border-surface-border text-ink hover:border-accent text-xs font-semibold cursor-pointer"
-                            >
-                              <Activity className="w-3.5 h-3.5 text-accent" />
-                              <span>Avanzar +25%</span>
-                            </button>
-                            <button
-                              onClick={() => handleEnviarTelemetria(orden, 100)}
+                              onClick={() => handleActivarSimulacion(orden.id)}
                               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-dominant text-xs font-semibold cursor-pointer"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Completar 100%</span>
+                              <Radio className="w-3.5 h-3.5" />
+                              <span>Simular en vivo (30s)</span>
                             </button>
-                          </>
-                        )}
+                          ))}
 
                         {(orden.estado === "POSTPROCESO" ||
                           orden.estado === "IMPRIMIENDO") && (
@@ -617,12 +626,11 @@ export default function AdminPage() {
                       </div>
                     </div>
 
-                    {/* Barra de progreso */}
                     {orden.estado !== "EN_COLA" && (
                       <div className="space-y-1.5 pt-2 border-t border-surface-border">
                         <div className="w-full h-2.5 rounded-full bg-dominant overflow-hidden">
                           <div
-                            className="h-full bg-accent transition-all duration-300"
+                            className="h-full bg-accent transition-all duration-500"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -647,12 +655,9 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* ==================================================
-          TAB 3: GRANJA DE IMPRESORAS
-         ================================================== */}
+      {/* TAB 3: GRANJA DE IMPRESORAS */}
       {tab === "impresoras" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Lista de impresoras */}
           <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
             {impresoras.length === 0 ? (
               <div className="sm:col-span-2 rounded-2xl bg-secondary border border-surface-border p-10 text-center text-sm text-muted">
@@ -731,7 +736,6 @@ export default function AdminPage() {
             )}
           </div>
 
-          {/* Formulario alta de impresora */}
           <form
             onSubmit={handleCrearImpresora}
             className="lg:col-span-5 rounded-2xl bg-secondary border border-surface-border p-6 space-y-4"
@@ -808,12 +812,9 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* ==================================================
-          TAB 4: INVENTARIO DE MATERIALES
-         ================================================== */}
+      {/* TAB 4: INVENTARIO DE MATERIALES */}
       {tab === "materiales" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Lista de materiales */}
           <div className="lg:col-span-7 space-y-3">
             {materiales.length === 0 ? (
               <div className="rounded-2xl bg-secondary border border-surface-border p-10 text-center text-sm text-muted">
@@ -884,7 +885,6 @@ export default function AdminPage() {
             )}
           </div>
 
-          {/* Formulario nuevo material */}
           <form
             onSubmit={handleCrearMaterial}
             className="lg:col-span-5 rounded-2xl bg-secondary border border-surface-border p-6 space-y-4"
@@ -985,9 +985,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* ==================================================
-          TAB 5: USUARIOS Y ROLES
-         ================================================== */}
+      {/* TAB 5: USUARIOS Y ROLES */}
       {tab === "usuarios" && (
         <div className="rounded-2xl bg-secondary border border-surface-border overflow-hidden">
           <div className="overflow-x-auto">
@@ -1001,41 +999,49 @@ export default function AdminPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-border">
-                {usuarios.map((u) => (
-                  <tr key={u.id} className="hover:bg-dominant/40">
-                    <td className="px-5 py-3.5 font-semibold text-ink">
-                      {u.nombre}
-                    </td>
-                    <td className="px-5 py-3.5 text-muted">{u.email}</td>
-                    <td className="px-5 py-3.5 text-muted">
-                      {u.telefono || "—"}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <div className="inline-flex items-center gap-2">
-                        <Shield className="w-3.5 h-3.5 text-accent" />
-                        <select
-                          value={u.rol}
-                          onChange={(e) =>
-                            handleCambiarRol(u.id, e.target.value)
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-dominant border border-surface-border text-ink text-xs font-semibold focus:outline-none focus:border-accent cursor-pointer"
-                        >
-                          <option value="CLIENTE">CLIENTE</option>
-                          <option value="ADMIN_DISENADOR">
-                            ADMIN_DISENADOR
-                          </option>
-                        </select>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {usuarios.map((u) => {
+                  const esMismoAdmin = u.id === adminActual?.id;
+                  return (
+                    <tr key={u.id} className="hover:bg-dominant/40">
+                      <td className="px-5 py-3.5 font-semibold text-ink">
+                        {u.nombre}
+                        {esMismoAdmin && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-accent/15 text-accent text-[10px] font-semibold">
+                            Tú
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 text-muted">{u.email}</td>
+                      <td className="px-5 py-3.5 text-muted">
+                        {u.telefono || "—"}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="inline-flex items-center gap-2">
+                          <Shield className="w-3.5 h-3.5 text-accent" />
+                          <select
+                            value={u.rol}
+                            disabled={esMismoAdmin}
+                            onChange={(e) =>
+                              handleCambiarRol(u.id, e.target.value)
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-dominant border border-surface-border text-ink text-xs font-semibold focus:outline-none focus:border-accent cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            <option value="CLIENTE">CLIENTE</option>
+                            <option value="ADMIN_DISENADOR">
+                              ADMIN_DISENADOR
+                            </option>
+                          </select>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {/* Modal Iniciar Orden */}
       <IniciarOrdenModal
         orden={ordenIniciar}
         impresoras={impresoras}

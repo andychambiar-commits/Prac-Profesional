@@ -1,9 +1,13 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useRef } from "react";
+import { useAuth } from "./AuthContext";
 
 const CartContext = createContext(null);
 const STORAGE_KEY = "forge3d_cart_v1";
 
 export const CartProvider = ({ children }) => {
+  const { usuario, esAdmin } = useAuth();
+  const prevUserIdRef = useRef(null);
+
   const [items, setItems] = useState(() => {
     try {
       const guardado = localStorage.getItem(STORAGE_KEY);
@@ -15,11 +19,28 @@ export const CartProvider = ({ children }) => {
 
   const [cotizacionActiva, setCotizacionActiva] = useState(null);
 
+  // Limpia el carrito al cerrar sesión, cambiar de usuario o ingresar como Admin
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-  }, [items]);
+    const actualId = usuario?.id || null;
+    if (
+      esAdmin ||
+      (prevUserIdRef.current !== null && prevUserIdRef.current !== actualId)
+    ) {
+      setItems([]);
+      setCotizacionActiva(null);
+      localStorage.removeItem(STORAGE_KEY);
+    }
+    prevUserIdRef.current = actualId;
+  }, [usuario?.id, esAdmin]);
+
+  useEffect(() => {
+    if (!esAdmin) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    }
+  }, [items, esAdmin]);
 
   const agregarItem = (producto, opciones = {}) => {
+    if (esAdmin) return;
     const colorElegido =
       producto.tipo === "FISICO" ? opciones.colorElegido || "Estándar" : null;
     const acabado =
@@ -27,7 +48,6 @@ export const CartProvider = ({ children }) => {
     const cantidadNueva =
       producto.tipo === "DIGITAL" ? 1 : Math.max(1, Number(opciones.cantidad || 1));
 
-    // Clave única: un mismo producto físico con distinto color o acabado se lista aparte
     const key =
       producto.tipo === "DIGITAL"
         ? `DIGITAL-${producto.id}`
@@ -36,7 +56,7 @@ export const CartProvider = ({ children }) => {
     setItems((prev) => {
       const existe = prev.find((i) => i.key === key);
       if (existe) {
-        if (producto.tipo === "DIGITAL") return prev; // Un STL no se duplica
+        if (producto.tipo === "DIGITAL") return prev;
         return prev.map((i) =>
           i.key === key ? { ...i, cantidad: i.cantidad + cantidadNueva } : i
         );
@@ -76,6 +96,7 @@ export const CartProvider = ({ children }) => {
   const limpiarCarrito = () => {
     setItems([]);
     setCotizacionActiva(null);
+    localStorage.removeItem(STORAGE_KEY);
   };
 
   const totalItems =

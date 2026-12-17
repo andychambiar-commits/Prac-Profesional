@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import {
   Search,
-  SlidersHorizontal,
   FileCode2,
   Package,
   Layers,
@@ -30,10 +29,9 @@ export default function TiendaPage() {
   const [notificacion, setNotificacion] = useState("");
 
   // Filtros
-  const [tipo, setTipo] = useState(""); // "", "FISICO", "DIGITAL"
+  const [tipo, setTipo] = useState("");
   const [categoria, setCategoria] = useState("");
   const [buscar, setBuscar] = useState("");
-  const [modoAdmin, setModoAdmin] = useState(false);
 
   // Modales
   const [productoSeleccionado, setProductoSeleccionado] = useState(null);
@@ -45,7 +43,7 @@ export default function TiendaPage() {
       const { data } = await api.get("/productos/categorias");
       setCategorias(data);
     } catch {
-      // Silencioso si no hay categorías todavía
+      // Silencioso si aún no hay categorías
     }
   }, []);
 
@@ -53,7 +51,7 @@ export default function TiendaPage() {
     setCargando(true);
     setError("");
     try {
-      if (esAdmin && modoAdmin) {
+      if (esAdmin) {
         const { data } = await api.get("/productos/admin");
         const filtrados = data.filter((p) => {
           const okTipo = !tipo || p.tipo === tipo;
@@ -83,7 +81,7 @@ export default function TiendaPage() {
     } finally {
       setCargando(false);
     }
-  }, [esAdmin, modoAdmin, tipo, categoria, buscar]);
+  }, [esAdmin, tipo, categoria, buscar]);
 
   useEffect(() => {
     cargarCategorias();
@@ -102,6 +100,7 @@ export default function TiendaPage() {
   };
 
   const handleAgregarAlCarrito = (producto, opciones = {}) => {
+    if (esAdmin) return;
     agregarItem(producto, opciones);
     mostrarAviso(`"${producto.titulo}" agregado al carrito.`);
   };
@@ -128,38 +127,26 @@ export default function TiendaPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold text-ink">
-            Catálogo y Tienda Dual
+            {esAdmin ? "Gestión de Catálogo" : "Catálogo y Tienda Dual"}
           </h1>
           <p className="text-sm text-muted">
-            Adquiere modelos digitales listos para laminar o figuras físicas
-            impresas bajo demanda.
+            {esAdmin
+              ? "Administra productos digitales (.STL) y figuras físicas visibles para tus clientes."
+              : "Adquiere modelos digitales listos para laminar o figuras físicas impresas bajo demanda."}
           </p>
         </div>
 
         {esAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setModoAdmin((v) => !v)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                modoAdmin
-                  ? "bg-accent/15 border-accent text-accent"
-                  : "bg-secondary border-surface-border text-muted hover:text-ink"
-              }`}
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              <span>{modoAdmin ? "Gestionando todos" : "Gestionar catálogo"}</span>
-            </button>
-            <button
-              onClick={() => {
-                setProductoEditar(null);
-                setModalAdminAbierto(true);
-              }}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-dominant font-semibold text-sm transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuevo producto</span>
-            </button>
-          </div>
+          <button
+            onClick={() => {
+              setProductoEditar(null);
+              setModalAdminAbierto(true);
+            }}
+            className="self-start sm:self-auto flex items-center gap-2 px-4 py-2.5 rounded-lg bg-accent hover:bg-accent-hover text-dominant font-semibold text-sm transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nuevo producto</span>
+          </button>
         )}
       </div>
 
@@ -178,9 +165,8 @@ export default function TiendaPage() {
         </div>
       )}
 
-      {/* Barra de filtros (Superficie secundaria 30%) */}
+      {/* Barra de filtros */}
       <div className="rounded-xl bg-secondary border border-surface-border p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-        {/* Tabs de tipo */}
         <div className="flex items-center gap-1.5 bg-dominant p-1 rounded-lg border border-surface-border">
           {[
             { valor: "", etiqueta: "Todos", icon: Layers },
@@ -205,7 +191,6 @@ export default function TiendaPage() {
           })}
         </div>
 
-        {/* Buscador y categoría */}
         <div className="flex flex-col sm:flex-row gap-3 flex-1 lg:max-w-xl">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
@@ -267,7 +252,6 @@ export default function TiendaPage() {
                 }`}
               >
                 <div>
-                  {/* Imagen / Placeholder */}
                   <div
                     onClick={() => setProductoSeleccionado(prod)}
                     className="relative h-48 bg-dominant border-b border-surface-border flex items-center justify-center overflow-hidden cursor-pointer group"
@@ -289,7 +273,6 @@ export default function TiendaPage() {
                       </div>
                     )}
 
-                    {/* Badge tipo */}
                     <span className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-dominant/90 border border-surface-border text-[11px] font-semibold uppercase tracking-wider text-ink">
                       {esDigital ? (
                         <FileCode2 className="w-3 h-3 text-accent" />
@@ -306,7 +289,6 @@ export default function TiendaPage() {
                     )}
                   </div>
 
-                  {/* Cuerpo */}
                   <div className="p-5 space-y-2">
                     <div className="flex items-center justify-between text-xs text-muted">
                       <span>{prod.categoria}</span>
@@ -327,7 +309,6 @@ export default function TiendaPage() {
                   </div>
                 </div>
 
-                {/* Pie de tarjeta */}
                 <div className="px-5 pb-5 pt-2 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-lg font-bold text-ink">
@@ -342,7 +323,7 @@ export default function TiendaPage() {
                     </button>
                   </div>
 
-                  {esAdmin && modoAdmin ? (
+                  {esAdmin ? (
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         onClick={() => {
@@ -384,14 +365,12 @@ export default function TiendaPage() {
         </div>
       )}
 
-      {/* Modal detalle / personalización */}
       <ProductoDetalleModal
         producto={productoSeleccionado}
         onClose={() => setProductoSeleccionado(null)}
         onAgregar={handleAgregarAlCarrito}
       />
 
-      {/* Modal Admin crear/editar */}
       <ProductoModalAdmin
         abierto={modalAdminAbierto}
         productoEditar={productoEditar}

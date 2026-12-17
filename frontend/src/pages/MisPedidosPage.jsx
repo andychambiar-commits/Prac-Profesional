@@ -16,6 +16,7 @@ import {
   RefreshCw,
   User,
   Check,
+  Radio,
 } from "lucide-react";
 import api, { resolverMediaUrl } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -54,7 +55,7 @@ const formatearFecha = (iso) => {
 export default function MisPedidosPage() {
   const { esAdmin } = useAuth();
 
-  const [tab, setTab] = useState("pedidos"); // pedidos | biblioteca | admin
+  const [tab, setTab] = useState(esAdmin ? "admin" : "pedidos");
   const [misPedidos, setMisPedidos] = useState([]);
   const [biblioteca, setBiblioteca] = useState([]);
   const [todosPedidos, setTodosPedidos] = useState([]);
@@ -66,12 +67,19 @@ export default function MisPedidosPage() {
   const [subiendoId, setSubiendoId] = useState(null);
   const [descargandoKey, setDescargandoKey] = useState(null);
 
+  useEffect(() => {
+    if (esAdmin) {
+      setTab("admin");
+    }
+  }, [esAdmin]);
+
   const mostrarAviso = (msg) => {
     setNotificacion(msg);
     setTimeout(() => setNotificacion(""), 3200);
   };
 
   const cargarMisPedidos = useCallback(async () => {
+    if (esAdmin) return;
     setCargando(true);
     setError("");
     try {
@@ -82,9 +90,10 @@ export default function MisPedidosPage() {
     } finally {
       setCargando(false);
     }
-  }, []);
+  }, [esAdmin]);
 
   const cargarBiblioteca = useCallback(async () => {
+    if (esAdmin) return;
     setCargando(true);
     setError("");
     try {
@@ -95,7 +104,7 @@ export default function MisPedidosPage() {
     } finally {
       setCargando(false);
     }
-  }, []);
+  }, [esAdmin]);
 
   const cargarTodosAdmin = useCallback(async () => {
     if (!esAdmin) return;
@@ -114,10 +123,33 @@ export default function MisPedidosPage() {
   }, [esAdmin, filtroPagoAdmin]);
 
   useEffect(() => {
-    if (tab === "pedidos") cargarMisPedidos();
-    if (tab === "biblioteca") cargarBiblioteca();
-    if (tab === "admin") cargarTodosAdmin();
-  }, [tab, cargarMisPedidos, cargarBiblioteca, cargarTodosAdmin]);
+    if (tab === "pedidos" && !esAdmin) cargarMisPedidos();
+    if (tab === "biblioteca" && !esAdmin) cargarBiblioteca();
+    if (tab === "admin" && esAdmin) cargarTodosAdmin();
+  }, [tab, esAdmin, cargarMisPedidos, cargarBiblioteca, cargarTodosAdmin]);
+
+  // Actualización automática en tiempo real cada 3 segundos mientras haya impresión activa
+  const hayImpresionEnVivo =
+    !esAdmin &&
+    tab === "pedidos" &&
+    misPedidos.some(
+      (p) =>
+        p.estadoGeneral === "EN_PRODUCCION" ||
+        p.ordenesImpresion?.some((o) => o.estado === "IMPRIMIENDO")
+    );
+
+  useEffect(() => {
+    if (!hayImpresionEnVivo) return;
+    const intervalo = setInterval(async () => {
+      try {
+        const { data } = await api.get("/pedidos/mios");
+        setMisPedidos(data);
+      } catch {
+        // Reintenta en el siguiente ciclo
+      }
+    }, 3000);
+    return () => clearInterval(intervalo);
+  }, [hayImpresionEnVivo]);
 
   const handleSubirComprobanteInline = async (pedidoId, file) => {
     if (!file) return;
@@ -127,9 +159,8 @@ export default function MisPedidosPage() {
       const formData = new FormData();
       formData.append("comprobante", file);
       await api.post(`/pagos/${pedidoId}/comprobante`, formData);
-      mostrarAviso(`Comprobante enviado para el Pedido #${pedidoId}.`);
+      mostrarAviso("Comprobante enviado correctamente.");
       cargarMisPedidos();
-      if (esAdmin) cargarTodosAdmin();
     } catch (err) {
       setError(
         err.response?.data?.message || "No se pudo subir el comprobante."
@@ -199,7 +230,6 @@ export default function MisPedidosPage() {
       });
       mostrarAviso(data.message);
       cargarTodosAdmin();
-      cargarMisPedidos();
     } catch (err) {
       setError(
         err.response?.data?.message || "No se pudo actualizar el pago."
@@ -211,9 +241,8 @@ export default function MisPedidosPage() {
     setError("");
     try {
       await api.patch(`/pedidos/${pedidoId}/estado`, { estadoGeneral });
-      mostrarAviso(`Pedido #${pedidoId} actualizado a ${estadoGeneral}.`);
+      mostrarAviso(`Pedido actualizado a ${estadoGeneral}.`);
       cargarTodosAdmin();
-      cargarMisPedidos();
     } catch (err) {
       setError(
         err.response?.data?.message || "No se pudo actualizar el estado."
@@ -221,39 +250,46 @@ export default function MisPedidosPage() {
     }
   };
 
-  const pestanas = [
-    { id: "pedidos", etiqueta: "Mis Pedidos", icon: Package },
-    { id: "biblioteca", etiqueta: "Biblioteca Digital", icon: Download },
-    ...(esAdmin
-      ? [{ id: "admin", etiqueta: "Validar Pagos y Pedidos", icon: ShieldCheck }]
-      : []),
-  ];
+  const pestanas = esAdmin
+    ? [{ id: "admin", etiqueta: "Validar Pagos y Pedidos", icon: ShieldCheck }]
+    : [
+        { id: "pedidos", etiqueta: "Mis Pedidos", icon: Package },
+        { id: "biblioteca", etiqueta: "Biblioteca Digital", icon: Download },
+      ];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      {/* Encabezado */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold text-ink">
-            Pedidos y Biblioteca Digital
+            {esAdmin ? "Gestión de Pedidos y Pagos" : "Pedidos y Biblioteca Digital"}
           </h1>
           <p className="text-sm text-muted">
-            Sigue en tiempo real tus impresiones 3D, gestiona comprobantes y
-            descarga tus archivos digitales comprados.
+            {esAdmin
+              ? "Verifica comprobantes de clientes para habilitar descargas, enviar piezas a producción y gestionar entregas."
+              : "Sigue en tiempo real tus impresiones 3D, gestiona comprobantes y descarga tus archivos digitales comprados."}
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            if (tab === "pedidos") cargarMisPedidos();
-            if (tab === "biblioteca") cargarBiblioteca();
-            if (tab === "admin") cargarTodosAdmin();
-          }}
-          className="self-start sm:self-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-secondary border border-surface-border text-xs font-semibold text-muted hover:text-ink cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Actualizar</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {hayImpresionEnVivo && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent/15 border border-accent/40 text-accent text-xs font-semibold">
+              <Radio className="w-3.5 h-3.5 animate-pulse" />
+              <span>En vivo</span>
+            </span>
+          )}
+          <button
+            onClick={() => {
+              if (tab === "pedidos" && !esAdmin) cargarMisPedidos();
+              if (tab === "biblioteca" && !esAdmin) cargarBiblioteca();
+              if (tab === "admin" && esAdmin) cargarTodosAdmin();
+            }}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-secondary border border-surface-border text-xs font-semibold text-muted hover:text-ink cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Actualizar</span>
+          </button>
+        </div>
       </div>
 
       {notificacion && (
@@ -270,7 +306,6 @@ export default function MisPedidosPage() {
         </div>
       )}
 
-      {/* Tabs */}
       <div className="flex flex-wrap gap-2 p-1.5 rounded-xl bg-secondary border border-surface-border">
         {pestanas.map(({ id, etiqueta, icon: Icon }) => {
           const activa = tab === id;
@@ -294,10 +329,8 @@ export default function MisPedidosPage() {
         })}
       </div>
 
-      {/* ==================================================
-          TAB 1: MIS PEDIDOS Y TRACKING EN VIVO
-         ================================================== */}
-      {tab === "pedidos" && (
+      {/* TAB 1: MIS PEDIDOS (SOLO CLIENTE) */}
+      {!esAdmin && tab === "pedidos" && (
         <div className="space-y-5">
           {cargando ? (
             <div className="h-44 rounded-2xl bg-secondary border border-surface-border animate-pulse" />
@@ -313,7 +346,8 @@ export default function MisPedidosPage() {
               </p>
             </div>
           ) : (
-            misPedidos.map((pedido) => {
+            misPedidos.map((pedido, idx) => {
+              const numeroCliente = misPedidos.length - idx;
               const pasoActual = PASOS_PEDIDO.findIndex(
                 (p) => p.id === pedido.estadoGeneral
               );
@@ -323,13 +357,15 @@ export default function MisPedidosPage() {
                   key={pedido.id}
                   className="rounded-2xl bg-secondary border border-surface-border p-6 space-y-5"
                 >
-                  {/* Cabecera del pedido */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-border pb-4">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-lg font-bold text-ink">
-                          Pedido #{pedido.id}
+                          Pedido #{numeroCliente}
                         </h2>
+                        <span className="px-2 py-0.5 rounded bg-dominant border border-surface-border text-[11px] font-mono text-muted">
+                          Ref: F3D-{String(pedido.id).padStart(4, "0")}
+                        </span>
                         <span
                           className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold uppercase ${
                             ESTILO_PAGO[pedido.estadoPago]
@@ -355,10 +391,10 @@ export default function MisPedidosPage() {
                     </div>
                   </div>
 
-                  {/* Stepper visual de estado general */}
+                  {/* Stepper de estado general */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {PASOS_PEDIDO.map((paso, idx) => {
-                      const completado = idx <= pasoActual;
+                    {PASOS_PEDIDO.map((paso, i) => {
+                      const completado = i <= pasoActual;
                       return (
                         <div
                           key={paso.id}
@@ -378,7 +414,7 @@ export default function MisPedidosPage() {
                             {completado ? (
                               <Check className="w-3 h-3 stroke-[3]" />
                             ) : (
-                              idx + 1
+                              i + 1
                             )}
                           </div>
                           <span>{paso.etiqueta}</span>
@@ -427,7 +463,7 @@ export default function MisPedidosPage() {
                           <Layers className="w-4 h-4 text-accent shrink-0" />
                           <div>
                             <p className="font-semibold text-ink">
-                              Cotización #{pedido.cotizacion.id} (
+                              Cotización personalizada (
                               {pedido.cotizacion.tipo === "IMPRESION"
                                 ? "Impresión 3D"
                                 : "Diseño a Medida"}
@@ -450,7 +486,7 @@ export default function MisPedidosPage() {
                     )}
                   </div>
 
-                  {/* Órdenes de impresión en taller (telemetría en vivo) */}
+                  {/* Órdenes de impresión en vivo */}
                   {pedido.ordenesImpresion?.length > 0 && (
                     <div className="space-y-2.5">
                       <p className="text-xs font-semibold uppercase tracking-wider text-muted flex items-center gap-1.5">
@@ -458,7 +494,7 @@ export default function MisPedidosPage() {
                         <span>Seguimiento de impresión en taller</span>
                       </p>
 
-                      {pedido.ordenesImpresion.map((orden) => {
+                      {pedido.ordenesImpresion.map((orden, ordenIdx) => {
                         const pct = Math.min(
                           100,
                           Math.max(0, Number(orden.progresoPct || 0))
@@ -471,7 +507,7 @@ export default function MisPedidosPage() {
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-ink">
-                                  Orden #{orden.id}
+                                  Pieza #{ordenIdx + 1}
                                 </span>
                                 <span
                                   className={`px-2 py-0.5 rounded border text-[10px] font-semibold uppercase ${
@@ -488,11 +524,10 @@ export default function MisPedidosPage() {
                               </span>
                             </div>
 
-                            {/* Barra de progreso 10% acento */}
                             <div className="space-y-1">
                               <div className="w-full h-2 rounded-full bg-secondary overflow-hidden">
                                 <div
-                                  className="h-full bg-accent transition-all duration-300"
+                                  className="h-full bg-accent transition-all duration-500"
                                   style={{ width: `${pct}%` }}
                                 />
                               </div>
@@ -516,7 +551,6 @@ export default function MisPedidosPage() {
                     </div>
                   )}
 
-                  {/* Subida de comprobante si el pago está pendiente */}
                   {pedido.estadoPago === "PENDIENTE" && (
                     <div className="p-4 rounded-xl bg-dominant border border-accent/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="text-xs space-y-0.5">
@@ -572,10 +606,8 @@ export default function MisPedidosPage() {
         </div>
       )}
 
-      {/* ==================================================
-          TAB 2: BIBLIOTECA DIGITAL (.STL COMPRADOS)
-         ================================================== */}
-      {tab === "biblioteca" && (
+      {/* TAB 2: BIBLIOTECA DIGITAL (SOLO CLIENTE) */}
+      {!esAdmin && tab === "biblioteca" && (
         <div>
           {cargando ? (
             <div className="h-44 rounded-2xl bg-secondary border border-surface-border animate-pulse" />
@@ -617,7 +649,9 @@ export default function MisPedidosPage() {
                       <div className="p-5 space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] text-muted">
                           <span>{item.producto.categoria}</span>
-                          <span>Pedido #{item.pedidoId}</span>
+                          <span className="font-mono">
+                            Ref: F3D-{String(item.pedidoId).padStart(4, "0")}
+                          </span>
                         </div>
                         <h3 className="text-base font-bold text-ink">
                           {item.producto.titulo}
@@ -650,10 +684,8 @@ export default function MisPedidosPage() {
         </div>
       )}
 
-      {/* ==================================================
-          TAB 3: VALIDAR PAGOS Y ENTREGAS (ADMIN-DISEÑADOR)
-         ================================================== */}
-      {tab === "admin" && esAdmin && (
+      {/* TAB 3: VALIDAR PAGOS Y PEDIDOS (SOLO ADMIN-DISEÑADOR) */}
+      {esAdmin && tab === "admin" && (
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
             {["", "PENDIENTE", "PAGADO", "FALLIDO"].map((est) => (
@@ -686,8 +718,8 @@ export default function MisPedidosPage() {
                 >
                   <div className="space-y-2 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-bold text-ink">
-                        Pedido #{ped.id}
+                      <span className="text-base font-bold text-ink font-mono">
+                        F3D-{String(ped.id).padStart(4, "0")}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded border text-[11px] font-semibold uppercase ${
@@ -725,7 +757,6 @@ export default function MisPedidosPage() {
                     )}
                   </div>
 
-                  {/* Acciones Admin */}
                   <div className="flex flex-wrap items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-surface-border">
                     {ped.estadoPago === "PENDIENTE" && (
                       <>

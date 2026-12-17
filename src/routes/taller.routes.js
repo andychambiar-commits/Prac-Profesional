@@ -5,6 +5,7 @@ import {
   actualizarImpresora,
   listarOrdenes,
   iniciarOrdenImpresion,
+  simularOrdenImpresion,
   recibirTelemetria,
   finalizarOrdenImpresion,
   obtenerDashboardKPI,
@@ -40,6 +41,12 @@ router.post(
   subirGcodeOrden,
   iniciarOrdenImpresion
 );
+router.post(
+  "/ordenes/:id/simular",
+  verificarToken,
+  requerirRol("ADMIN_DISENADOR"),
+  simularOrdenImpresion
+);
 router.patch(
   "/ordenes/:id/finalizar",
   verificarToken,
@@ -49,5 +56,6 @@ router.patch(
 
 // Webhook de Telemetría (Host Impresora vía x-api-key o Admin vía JWT)
 router.post("/telemetria", verificarHostOToken, recibirTelemetria);
+
 
 export default router;

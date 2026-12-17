@@ -1,6 +1,22 @@
-import { useState, useEffect } from "react";
-import { X, Play, Upload, AlertCircle, Printer, Layers } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import {
+  X,
+  Play,
+  Upload,
+  AlertCircle,
+  Printer,
+  Layers,
+  Clock,
+  Scale,
+  Radio,
+} from "lucide-react";
 import api from "../api/client";
+
+const formatearMinutos = (min) => {
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  return h > 0 ? `${h}h ${m}m` : `${m} min`;
+};
 
 export default function IniciarOrdenModal({
   orden,
@@ -15,10 +31,8 @@ export default function IniciarOrdenModal({
 
   const [impresoraId, setImpresoraId] = useState("");
   const [materialId, setMaterialId] = useState("");
-  const [gramosConsumidos, setGramosConsumidos] = useState("");
-  const [totalCapas, setTotalCapas] = useState("");
-  const [tiempoEstimadoMin, setTiempoEstimadoMin] = useState("");
   const [archivoGcode, setArchivoGcode] = useState(null);
+  const [modoTelemetria, setModoTelemetria] = useState("30"); // "30" | "60" | "0" (real) | "externo"
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
 
@@ -36,9 +50,7 @@ export default function IniciarOrdenModal({
     if (!orden) return;
     setError("");
     setArchivoGcode(null);
-    setGramosConsumidos(orden.pedido?.cotizacion?.pesoEstimadoG || "");
-    setTiempoEstimadoMin(orden.pedido?.cotizacion?.tiempoEstimadoMin || "");
-    setTotalCapas("200");
+    setModoTelemetria("30");
 
     if (impresorasDisponibles.length > 0) {
       const impInicial = impresorasDisponibles[0];
@@ -52,6 +64,55 @@ export default function IniciarOrdenModal({
       setMaterialId("");
     }
   }, [orden]);
+
+  // Vista previa del cálculo automático según características del modelo/pedido y tecnología
+  const estimacionPrevia = useMemo(() => {
+    if (!orden) return null;
+    const esResina = impresoraSeleccionada?.tecnologia === "RESINA";
+
+    if (orden.pedido?.cotizacion) {
+      const cot = orden.pedido.cotizacion;
+      const gramos = Number(cot.pesoEstimadoG || (esResina ? 35 : 45));
+      const minutos = Number(
+        cot.tiempoEstimadoMin || Math.round(gramos * (esResina ? 2.1 : 2.8))
+      );
+      const capaMm = Number(cot.alturaCapaMm || (esResina ? 0.05 : 0.2));
+      const factorCapa = 0.2 / Math.max(0.05, capaMm);
+      const capas = Math.max(
+        100,
+        Math.round(minutos * (esResina ? 3.5 : 1.4) * Math.min(2.5, factorCapa))
+      );
+      return { gramos, minutos, capas, fuente: "Cotización 3D" };
+    }
+
+    const fisicos = (orden.pedido?.detalles || []).filter(
+      (d) => d.producto?.tipo === "FISICO"
+    );
+    if (fisicos.length > 0) {
+      let g = 0;
+      let m = 0;
+      for (const det of fisicos) {
+        const precio = Number(det.producto?.precioBase || 50);
+        const cant = Number(det.cantidad || 1);
+        const gUnit = Math.max(20, Math.min(280, precio * (esResina ? 0.45 : 0.65)));
+        g += gUnit * cant;
+        m += gUnit * (esResina ? 2.1 : 2.7) * cant;
+      }
+      return {
+        gramos: Number(g.toFixed(1)),
+        minutos: Math.max(20, Math.round(m)),
+        capas: Math.max(120, Math.round(m * (esResina ? 4.2 : 1.45))),
+        fuente: "Modelo de catálogo",
+      };
+    }
+
+    return {
+      gramos: 40,
+      minutos: esResina ? 90 : 120,
+      capas: esResina ? 420 : 200,
+      fuente: "Estimación estándar",
+    };
+  }, [orden, impresoraSeleccionada]);
 
   if (!orden) return null;
 
@@ -73,14 +134,12 @@ export default function IniciarOrdenModal({
       const formData = new FormData();
       formData.append("impresoraId", impresoraId);
       formData.append("materialId", materialId);
-      if (gramosConsumidos !== "") {
-        formData.append("gramosConsumidos", gramosConsumidos);
-      }
-      if (totalCapas !== "") {
-        formData.append("totalCapas", totalCapas);
-      }
-      if (tiempoEstimadoMin !== "") {
-        formData.append("tiempoEstimadoMin", tiempoEstimadoMin);
+      formData.append(
+        "simularTiempoReal",
+        modoTelemetria === "externo" ? "false" : "true"
+      );
+      if (modoTelemetria !== "externo") {
+        formData.append("duracionSimulacionSeg", modoTelemetria);
       }
       if (archivoGcode) {
         formData.append("gcode", archivoGcode);
@@ -108,7 +167,8 @@ export default function IniciarOrdenModal({
           <div className="flex items-center gap-2">
             <Play className="w-4 h-4 text-accent" />
             <h2 className="text-base font-bold text-ink">
-              Iniciar Orden #{orden.id} (Pedido #{orden.pedidoId})
+              Iniciar Orden #{orden.id} (Ref: F3D-
+              {String(orden.pedidoId).padStart(4, "0")})
             </h2>
           </div>
           <button
@@ -133,13 +193,12 @@ export default function IniciarOrdenModal({
                 No hay impresoras disponibles
               </p>
               <p>
-                Registra una impresora o espera a que alguna termine su trabajo
-                actual para asignar esta orden.
+                Espera a que alguna impresora termine su trabajo actual o
+                registra una nueva máquina.
               </p>
             </div>
           ) : (
             <>
-              {/* Selector de impresora */}
               <div className="space-y-1.5">
                 <label className="text-xs font-medium uppercase tracking-wider text-muted flex items-center gap-1.5">
                   <Printer className="w-3.5 h-3.5 text-accent" />
@@ -159,7 +218,6 @@ export default function IniciarOrdenModal({
                 </select>
               </div>
 
-              {/* Selector de material compatible */}
               <div className="space-y-1.5">
                 <label className="text-xs font-medium uppercase tracking-wider text-muted flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-accent" />
@@ -189,17 +247,54 @@ export default function IniciarOrdenModal({
                 </select>
               </div>
 
-              {/* Archivo GCODE opcional */}
+              {/* Resumen automático calculado por el sistema */}
+              {estimacionPrevia && (
+                <div className="p-4 rounded-xl bg-dominant border border-surface-border space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-muted">
+                    <span>Cálculo automático del modelo</span>
+                    <span className="text-accent font-semibold">
+                      {archivoGcode ? "Lectura desde .gcode" : estimacionPrevia.fuente}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2 rounded-lg bg-secondary border border-surface-border">
+                      <Scale className="w-3.5 h-3.5 text-accent mx-auto mb-1" />
+                      <p className="text-xs font-bold text-ink">
+                        {archivoGcode ? "Auto" : `${estimacionPrevia.gramos} g`}
+                      </p>
+                      <p className="text-[10px] text-muted">Consumo</p>
+                    </div>
+                    <div className="p-2 rounded-lg bg-secondary border border-surface-border">
+                      <Clock className="w-3.5 h-3.5 text-accent mx-auto mb-1" />
+                      <p className="text-xs font-bold text-ink">
+                        {archivoGcode
+                          ? "Auto"
+                          : formatearMinutos(estimacionPrevia.minutos)}
+                      </p>
+                      <p className="text-[10px] text-muted">Tiempo est.</p>
+                    </div>
+                    <div className="p-2 rounded-lg bg-secondary border border-surface-border">
+                      <Layers className="w-3.5 h-3.5 text-accent mx-auto mb-1" />
+                      <p className="text-xs font-bold text-ink">
+                        {archivoGcode ? "Auto" : estimacionPrevia.capas}
+                      </p>
+                      <p className="text-[10px] text-muted">Capas</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Subida opcional de .gcode */}
               <div className="space-y-1.5">
                 <label className="text-xs font-medium uppercase tracking-wider text-muted">
-                  Archivo laminado (.gcode — opcional)
+                  Archivo laminado (.gcode — opcional para datos exactos)
                 </label>
-                <label className="flex items-center gap-3 p-3.5 rounded-xl bg-dominant border border-dashed border-surface-border hover:border-accent transition-colors cursor-pointer">
+                <label className="flex items-center gap-3 p-3 rounded-xl bg-dominant border border-dashed border-surface-border hover:border-accent transition-colors cursor-pointer">
                   <Upload className="w-4 h-4 text-accent shrink-0" />
                   <span className="text-xs text-ink truncate">
                     {archivoGcode
                       ? archivoGcode.name
-                      : "Subir .gcode para leer gramos, capas y tiempo exactos"}
+                      : "Subir .gcode (sobrescribe el cálculo con metadatos reales)"}
                   </span>
                   <input
                     type="file"
@@ -212,48 +307,30 @@ export default function IniciarOrdenModal({
                 </label>
               </div>
 
-              {/* Parámetros manuales / respaldo */}
-              <div className="grid grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] uppercase text-muted">
-                    Gramos
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="1"
-                    value={gramosConsumidos}
-                    onChange={(e) => setGramosConsumidos(e.target.value)}
-                    placeholder="Ej. 45"
-                    className="w-full px-3 py-2 rounded-lg bg-dominant border border-surface-border text-ink text-sm focus:outline-none focus:border-accent"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] uppercase text-muted">
-                    Capas totales
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={totalCapas}
-                    onChange={(e) => setTotalCapas(e.target.value)}
-                    placeholder="Ej. 240"
-                    className="w-full px-3 py-2 rounded-lg bg-dominant border border-surface-border text-ink text-sm focus:outline-none focus:border-accent"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] uppercase text-muted">
-                    Minutos
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={tiempoEstimadoMin}
-                    onChange={(e) => setTiempoEstimadoMin(e.target.value)}
-                    placeholder="Ej. 150"
-                    className="w-full px-3 py-2 rounded-lg bg-dominant border border-surface-border text-ink text-sm focus:outline-none focus:border-accent"
-                  />
-                </div>
+              {/* Modo de seguimiento en tiempo real */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium uppercase tracking-wider text-muted flex items-center gap-1.5">
+                  <Radio className="w-3.5 h-3.5 text-accent" />
+                  <span>Seguimiento de telemetría</span>
+                </label>
+                <select
+                  value={modoTelemetria}
+                  onChange={(e) => setModoTelemetria(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-dominant border border-surface-border text-ink text-xs focus:outline-none focus:border-accent"
+                >
+                  <option value="30">
+                    Simulación automática en vivo — 30 seg (Modo Feria)
+                  </option>
+                  <option value="60">
+                    Simulación automática en vivo — 60 seg
+                  </option>
+                  <option value="0">
+                    Tiempo real calculado del modelo (escala 1:1)
+                  </option>
+                  <option value="externo">
+                    Webhook externo (OctoPrint / Moonraker vía x-api-key)
+                  </option>
+                </select>
               </div>
             </>
           )}

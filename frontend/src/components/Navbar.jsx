@@ -63,12 +63,12 @@ export default function Navbar() {
           </NavLink>
           <NavLink to="/cotizar" className={linkClass}>
             <Calculator className="w-4 h-4" />
-            <span>Cotizar 3D</span>
+            <span>{esAdmin ? "Cotizaciones" : "Cotizar 3D"}</span>
           </NavLink>
           {usuario && (
             <NavLink to="/mis-pedidos" className={linkClass}>
               <Package className="w-4 h-4" />
-              <span>Mis Pedidos</span>
+              <span>{esAdmin ? "Pedidos y Pagos" : "Mis Pedidos"}</span>
             </NavLink>
           )}
           {esAdmin && (
@@ -79,21 +79,23 @@ export default function Navbar() {
           )}
         </nav>
 
-        {/* Acciones: Carrito, Cuenta y Botón Móvil */}
+        {/* Acciones: Carrito (solo cliente/invitado), Cuenta y Botón Móvil */}
         <div className="flex items-center gap-2">
-          <Link
-            to="/carrito"
-            onClick={cerrarMenu}
-            className="relative p-2 rounded-lg text-muted hover:text-ink hover:bg-dominant/60 transition-colors"
-            title="Carrito híbrido"
-          >
-            <ShoppingCart className="w-5 h-5" />
-            {totalItems > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-accent text-dominant text-[11px] font-bold flex items-center justify-center">
-                {totalItems}
-              </span>
-            )}
-          </Link>
+          {!esAdmin && (
+            <Link
+              to="/carrito"
+              onClick={cerrarMenu}
+              className="relative p-2 rounded-lg text-muted hover:text-ink hover:bg-dominant/60 transition-colors"
+              title="Carrito híbrido"
+            >
+              <ShoppingCart className="w-5 h-5" />
+              {totalItems > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-accent text-dominant text-[11px] font-bold flex items-center justify-center">
+                  {totalItems}
+                </span>
+              )}
+            </Link>
+          )}
 
           {/* Bloque cuenta en Desktop */}
           <div className="hidden md:flex items-center gap-2">
@@ -149,7 +151,7 @@ export default function Navbar() {
             </NavLink>
             <NavLink to="/cotizar" onClick={cerrarMenu} className={linkClass}>
               <Calculator className="w-4 h-4" />
-              <span>Cotizar 3D</span>
+              <span>{esAdmin ? "Cotizaciones" : "Cotizar 3D"}</span>
             </NavLink>
             {usuario && (
               <NavLink
@@ -158,7 +160,7 @@ export default function Navbar() {
                 className={linkClass}
               >
                 <Package className="w-4 h-4" />
-                <span>Mis Pedidos</span>
+                <span>{esAdmin ? "Pedidos y Pagos" : "Mis Pedidos"}</span>
               </NavLink>
             )}
             {esAdmin && (

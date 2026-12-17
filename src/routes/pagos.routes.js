@@ -5,7 +5,13 @@ import { subirComprobantePago } from "../middlewares/upload.middleware.js";
 
 const router = Router();
 
-router.post("/:pedidoId/comprobante", verificarToken, subirComprobantePago, subirComprobante);
+router.post(
+  "/:pedidoId/comprobante",
+  verificarToken,
+  requerirRol("CLIENTE"),
+  subirComprobantePago,
+  subirComprobante
+);
 router.post("/confirmar", verificarToken, requerirRol("ADMIN_DISENADOR"), confirmarPago);
 
 export default router;

@@ -3,10 +3,150 @@ import prisma from "../lib/prisma.js";
 import { analizarGcode } from "../utils/analizador3d.js";
 
 // ==========================================
+// MOTOR DE SIMULACIÓN DE TELEMETRÍA EN VIVO
+// ==========================================
+const simulacionesActivas = new Map();
+
+const detenerSimulacion = (ordenId) => {
+  const timer = simulacionesActivas.get(ordenId);
+  if (timer) {
+    clearInterval(timer);
+    simulacionesActivas.delete(ordenId);
+  }
+};
+
+const iniciarSimulacionOrden = (ordenId, duracionSegundos = 30) => {
+  detenerSimulacion(ordenId);
+
+  const duracionMs = Math.max(10, Number(duracionSegundos)) * 1000;
+  const inicioMs = Date.now();
+
+  const timer = setInterval(async () => {
+    try {
+      const orden = await prisma.ordenImpresion.findUnique({
+        where: { id: ordenId },
+      });
+
+      if (!orden || orden.estado !== "IMPRIMIENDO") {
+        detenerSimulacion(ordenId);
+        return;
+      }
+
+      const transcurrido = Date.now() - inicioMs;
+      const pct = Math.min(100, Math.round((transcurrido / duracionMs) * 100));
+      const totalCapas = orden.totalCapas || 200;
+      const capaActual = Math.min(
+        totalCapas,
+        Math.round((totalCapas * pct) / 100)
+      );
+
+      if (pct >= 100) {
+        detenerSimulacion(ordenId);
+        await prisma.$transaction(async (tx) => {
+          await tx.ordenImpresion.update({
+            where: { id: ordenId },
+            data: {
+              progresoPct: 100,
+              capaActual: totalCapas,
+              estado: "POSTPROCESO",
+            },
+          });
+          if (orden.impresoraId) {
+            await tx.impresora.update({
+              where: { id: orden.impresoraId },
+              data: { estado: "DISPONIBLE" },
+            });
+          }
+        });
+      } else {
+        await prisma.ordenImpresion.update({
+          where: { id: ordenId },
+          data: {
+            progresoPct: pct,
+            capaActual,
+          },
+        });
+      }
+    } catch (err) {
+      console.error(`Error en simulación de orden #${ordenId}:`, err);
+    }
+  }, 2000);
+
+  simulacionesActivas.set(ordenId, timer);
+};
+
+// Cálculo automático de peso, tiempo y capas según características del modelo/pedido
+const calcularParametrosOrden = (orden, tecnologia) => {
+  const esResina = tecnologia === "RESINA";
+
+  // 1. Si proviene de una cotización (STL / GCODE / Diseño)
+  if (orden.pedido?.cotizacion) {
+    const cot = orden.pedido.cotizacion;
+    const gramos = Number(cot.pesoEstimadoG || (esResina ? 35 : 45));
+    const minutos = Number(
+      cot.tiempoEstimadoMin || Math.round(gramos * (esResina ? 2.1 : 2.8))
+    );
+    const capaMm = Number(cot.alturaCapaMm || (esResina ? 0.05 : 0.2));
+    const factorCapa = 0.2 / Math.max(0.05, capaMm);
+    const totalCapas = Math.max(
+      100,
+      Math.round(minutos * (esResina ? 3.5 : 1.4) * Math.min(2.5, factorCapa))
+    );
+    return {
+      gramos: Number(gramos.toFixed(1)),
+      minutos: Math.max(15, Math.round(minutos)),
+      totalCapas,
+      origenCalculo: "cotizacion",
+    };
+  }
+
+  // 2. Si proviene de productos físicos del catálogo
+  const detallesFisicos = (orden.pedido?.detalles || []).filter(
+    (d) => d.producto?.tipo === "FISICO"
+  );
+
+  if (detallesFisicos.length > 0) {
+    let gramosTotal = 0;
+    let minutosTotal = 0;
+
+    for (const det of detallesFisicos) {
+      const precio = Number(det.producto?.precioBase || 50);
+      const cantidad = Number(det.cantidad || 1);
+      // Estimación proporcional al volumen/complejidad del producto y tecnología
+      const gramosUnit = Math.max(20, Math.min(280, precio * (esResina ? 0.45 : 0.65)));
+      const factorAcabado =
+        det.acabado === "PINTADO" ? 1.15 : det.acabado === "LIJADO" ? 1.05 : 1;
+
+      gramosTotal += gramosUnit * cantidad;
+      minutosTotal += gramosUnit * (esResina ? 2.1 : 2.7) * cantidad * factorAcabado;
+    }
+
+    const totalCapas = Math.max(
+      120,
+      Math.round(minutosTotal * (esResina ? 4.2 : 1.45))
+    );
+
+    return {
+      gramos: Number(gramosTotal.toFixed(1)),
+      minutos: Math.max(20, Math.round(minutosTotal)),
+      totalCapas,
+      origenCalculo: "catalogo",
+    };
+  }
+
+  // 3. Respaldo técnico base
+  return {
+    gramos: 40,
+    minutos: esResina ? 90 : 120,
+    totalCapas: esResina ? 420 : 200,
+    origenCalculo: "estandar",
+  };
+};
+
+// ==========================================
 // 1. GRANJA DE IMPRESORAS
 // ==========================================
 
-// GET /api/taller/impresoras
 export const listarImpresoras = async (_req, res) => {
   try {
     const impresoras = await prisma.impresora.findMany({
@@ -30,7 +170,6 @@ export const listarImpresoras = async (_req, res) => {
   }
 };
 
-// POST /api/taller/impresoras
 export const crearImpresora = async (req, res) => {
   try {
     const { nombre, modelo, tecnologia, endpointApi } = req.body;
@@ -66,7 +205,6 @@ export const crearImpresora = async (req, res) => {
   }
 };
 
-// PATCH /api/taller/impresoras/:id
 export const actualizarImpresora = async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -121,7 +259,6 @@ export const actualizarImpresora = async (req, res) => {
 // 2. ÓRDENES DE IMPRESIÓN Y COLA DE TALLER
 // ==========================================
 
-// GET /api/taller/ordenes?estado=EN_COLA
 export const listarOrdenes = async (req, res) => {
   try {
     const { estado } = req.query;
@@ -146,8 +283,20 @@ export const listarOrdenes = async (req, res) => {
             estadoGeneral: true,
             tipoEntrega: true,
             usuario: { select: { id: true, nombre: true, telefono: true } },
-            detalles: { include: { producto: { select: { titulo: true, tipo: true } } } },
-            cotizacion: { select: { id: true, descripcion: true, pesoEstimadoG: true, tiempoEstimadoMin: true } },
+            detalles: {
+              include: {
+                producto: { select: { titulo: true, tipo: true, precioBase: true } },
+              },
+            },
+            cotizacion: {
+              select: {
+                id: true,
+                descripcion: true,
+                pesoEstimadoG: true,
+                tiempoEstimadoMin: true,
+                alturaCapaMm: true,
+              },
+            },
           },
         },
         impresora: true,
@@ -156,14 +305,18 @@ export const listarOrdenes = async (req, res) => {
       orderBy: { id: "desc" },
     });
 
-    return res.json(ordenes);
+    const enriquecidas = ordenes.map((ord) => ({
+      ...ord,
+      simulacionActiva: simulacionesActivas.has(ord.id),
+    }));
+
+    return res.json(enriquecidas);
   } catch (error) {
     console.error("Error en listarOrdenes:", error);
     return res.status(500).json({ message: "Error al listar órdenes de impresión." });
   }
 };
 
-// POST /api/taller/ordenes/:id/iniciar
 export const iniciarOrdenImpresion = async (req, res) => {
   try {
     const ordenId = Number(req.params.id);
@@ -175,9 +328,8 @@ export const iniciarOrdenImpresion = async (req, res) => {
       impresoraId,
       materialId,
       archivoGcode,
-      gramosConsumidos,
-      totalCapas,
-      tiempoEstimadoMin,
+      simularTiempoReal = "true",
+      duracionSimulacionSeg = "30",
     } = req.body || {};
 
     if (!impresoraId || !materialId) {
@@ -186,24 +338,25 @@ export const iniciarOrdenImpresion = async (req, res) => {
       });
     }
 
-    // Si se subió un .gcode real, extraer metadatos exactos automáticamente
     let rutaGcode = archivoGcode?.trim() || null;
-    let gramosFinal = gramosConsumidos !== undefined ? Number(gramosConsumidos) : null;
-    let capasFinal = totalCapas !== undefined ? Number(totalCapas) : null;
-    let minutosFinal = tiempoEstimadoMin !== undefined ? Number(tiempoEstimadoMin) : null;
+    let metadatosGcode = null;
 
     if (req.file) {
       rutaGcode = `uploads/gcodes/${req.file.filename}`;
-      const metadatos = analizarGcode(path.resolve(rutaGcode));
-      if (!gramosFinal && metadatos.pesoG) gramosFinal = metadatos.pesoG;
-      if (!capasFinal && metadatos.totalCapas) capasFinal = metadatos.totalCapas;
-      if (!minutosFinal && metadatos.tiempoMin) minutosFinal = metadatos.tiempoMin;
+      metadatosGcode = analizarGcode(path.resolve(rutaGcode));
     }
 
     const resultado = await prisma.$transaction(async (tx) => {
       const orden = await tx.ordenImpresion.findUnique({
         where: { id: ordenId },
-        include: { pedido: { include: { cotizacion: true } } },
+        include: {
+          pedido: {
+            include: {
+              cotizacion: true,
+              detalles: { include: { producto: true } },
+            },
+          },
+        },
       });
 
       if (!orden) {
@@ -238,16 +391,21 @@ export const iniciarOrdenImpresion = async (req, res) => {
         };
       }
 
-      // Fallback de gramos/tiempo desde la cotización o valores base si no vinieron en el .gcode
-      if (!gramosFinal || gramosFinal <= 0) {
-        gramosFinal = Number(orden.pedido.cotizacion?.pesoEstimadoG || 30);
-      }
-      if (!minutosFinal || minutosFinal <= 0) {
-        minutosFinal = Number(orden.pedido.cotizacion?.tiempoEstimadoMin || 120);
-      }
-      if (!capasFinal || capasFinal <= 0) {
-        capasFinal = 200;
-      }
+      // Cálculo automático prioritario: 1) .gcode -> 2) cotización -> 3) productos del catálogo
+      const estimacionAuto = calcularParametrosOrden(orden, impresora.tecnologia);
+
+      const gramosFinal =
+        metadatosGcode?.pesoG && metadatosGcode.pesoG > 0
+          ? Number(metadatosGcode.pesoG)
+          : estimacionAuto.gramos;
+      const minutosFinal =
+        metadatosGcode?.tiempoMin && metadatosGcode.tiempoMin > 0
+          ? Number(metadatosGcode.tiempoMin)
+          : estimacionAuto.minutos;
+      const capasFinal =
+        metadatosGcode?.totalCapas && metadatosGcode.totalCapas > 0
+          ? Number(metadatosGcode.totalCapas)
+          : estimacionAuto.totalCapas;
 
       if (Number(material.stockGramos) < gramosFinal) {
         throw {
@@ -256,19 +414,16 @@ export const iniciarOrdenImpresion = async (req, res) => {
         };
       }
 
-      // 1. Descontar stock_gramos del material
       const materialActualizado = await tx.material.update({
         where: { id: material.id },
         data: { stockGramos: { decrement: gramosFinal } },
       });
 
-      // 2. Marcar impresora como IMPRIMIENDO
       const impresoraActualizada = await tx.impresora.update({
         where: { id: impresora.id },
         data: { estado: "IMPRIMIENDO" },
       });
 
-      // 3. Actualizar orden de impresión
       const ahora = new Date();
       const finEstimado = new Date(ahora.getTime() + minutosFinal * 60 * 1000);
 
@@ -288,7 +443,6 @@ export const iniciarOrdenImpresion = async (req, res) => {
         include: { impresora: true, material: true },
       });
 
-      // Asegurar que el pedido figure EN_PRODUCCION
       await tx.pedido.update({
         where: { id: orden.pedidoId },
         data: { estadoGeneral: "EN_PRODUCCION" },
@@ -296,15 +450,35 @@ export const iniciarOrdenImpresion = async (req, res) => {
 
       return {
         orden: ordenActualizada,
-        gramosDescontados: gramosFinal,
+        calculoAutomatico: {
+          gramosConsumidos: gramosFinal,
+          tiempoEstimadoMin: minutosFinal,
+          totalCapas: capasFinal,
+          origen: metadatosGcode ? "gcode" : estimacionAuto.origenCalculo,
+        },
         stockRestanteGramos: materialActualizado.stockGramos,
         impresoraEstado: impresoraActualizada.estado,
       };
     });
 
+    // Activar simulación automática en tiempo real si se solicitó
+    const activarSim =
+      simularTiempoReal === true || String(simularTiempoReal).toLowerCase() === "true";
+
+    if (activarSim) {
+      const segs =
+        Number(duracionSimulacionSeg) > 0
+          ? Number(duracionSimulacionSeg)
+          : resultado.calculoAutomatico.tiempoEstimadoMin * 60;
+      iniciarSimulacionOrden(ordenId, segs);
+    }
+
     return res.json({
-      message: "Impresión iniciada. Stock descontado e impresora asignada.",
+      message: activarSim
+        ? `Impresión iniciada automáticamente (${resultado.calculoAutomatico.gramosConsumidos}g · ${resultado.calculoAutomatico.tiempoEstimadoMin} min · ${resultado.calculoAutomatico.totalCapas} capas). Telemetría en vivo activa.`
+        : "Impresión iniciada. Esperando telemetría externa de impresora.",
       ...resultado,
+      simulacionActiva: activarSim,
     });
   } catch (error) {
     if (error.status) {
@@ -315,11 +489,39 @@ export const iniciarOrdenImpresion = async (req, res) => {
   }
 };
 
+// POST /api/taller/ordenes/:id/simular (Iniciar o reanudar telemetría automática)
+export const simularOrdenImpresion = async (req, res) => {
+  try {
+    const ordenId = Number(req.params.id);
+    const duracionSegundos = Number(req.body?.duracionSegundos || 30);
+
+    const orden = await prisma.ordenImpresion.findUnique({ where: { id: ordenId } });
+    if (!orden) {
+      return res.status(404).json({ message: "Orden de impresión no encontrada." });
+    }
+    if (orden.estado !== "IMPRIMIENDO") {
+      return res.status(400).json({
+        message: "Solo se pueden simular órdenes en estado IMPRIMIENDO.",
+      });
+    }
+
+    iniciarSimulacionOrden(ordenId, duracionSegundos);
+
+    return res.json({
+      message: `Telemetría automática activada (${duracionSegundos}s hasta 100%).`,
+      ordenId,
+      simulacionActiva: true,
+    });
+  } catch (error) {
+    console.error("Error en simularOrdenImpresion:", error);
+    return res.status(500).json({ message: "Error al iniciar simulación." });
+  }
+};
+
 // ==========================================
-// 3. TELEMETRÍA EN TIEMPO REAL (OctoPrint / Moonraker / MQTT / Simulador)
+// 3. TELEMETRÍA EN TIEMPO REAL (Webhook externo)
 // ==========================================
 
-// POST /api/taller/telemetria
 export const recibirTelemetria = async (req, res) => {
   try {
     const { impresoraId, ordenId, progresoPct, capaActual, totalCapas, estado } = req.body;
@@ -331,7 +533,6 @@ export const recibirTelemetria = async (req, res) => {
     }
 
     const resultado = await prisma.$transaction(async (tx) => {
-      // Buscar la orden activa por ordenId o la que esté IMPRIMIENDO en esa impresora
       const orden = ordenId
         ? await tx.ordenImpresion.findUnique({ where: { id: Number(ordenId) } })
         : await tx.ordenImpresion.findFirst({
@@ -365,6 +566,7 @@ export const recibirTelemetria = async (req, res) => {
       }
 
       if (terminoImpresion) {
+        detenerSimulacion(orden.id);
         dataOrden.estado = "POSTPROCESO";
         if (dataOrden.totalCapas || orden.totalCapas) {
           dataOrden.capaActual = dataOrden.totalCapas || orden.totalCapas;
@@ -376,7 +578,6 @@ export const recibirTelemetria = async (req, res) => {
         data: dataOrden,
       });
 
-      // Si llegó al 100%, liberar la impresora automáticamente (según Diagrama de Secuencia M5)
       let impresoraLiberada = false;
       if (terminoImpresion && orden.impresoraId) {
         await tx.impresora.update({
@@ -404,13 +605,14 @@ export const recibirTelemetria = async (req, res) => {
   }
 };
 
-// PATCH /api/taller/ordenes/:id/finalizar (Admin-Diseñador — Fin de post-procesado y control de calidad)
 export const finalizarOrdenImpresion = async (req, res) => {
   try {
     const ordenId = Number(req.params.id);
     if (!Number.isInteger(ordenId) || ordenId <= 0) {
       return res.status(400).json({ message: "ID de orden inválido." });
     }
+
+    detenerSimulacion(ordenId);
 
     const resultado = await prisma.$transaction(async (tx) => {
       const orden = await tx.ordenImpresion.findUnique({ where: { id: ordenId } });
@@ -423,7 +625,6 @@ export const finalizarOrdenImpresion = async (req, res) => {
         throw { status: 409, message: "Esta orden ya estaba marcada como TERMINADO." };
       }
 
-      // Liberar impresora por seguridad si se finalizó manualmente desde IMPRIMIENDO
       if (orden.impresoraId && orden.estado === "IMPRIMIENDO") {
         await tx.impresora.update({
           where: { id: orden.impresoraId },
@@ -439,7 +640,6 @@ export const finalizarOrdenImpresion = async (req, res) => {
         },
       });
 
-      // Comprobar si quedan otras órdenes pendientes para el mismo pedido
       const ordenesPendientes = await tx.ordenImpresion.count({
         where: {
           pedidoId: orden.pedidoId,
@@ -478,10 +678,9 @@ export const finalizarOrdenImpresion = async (req, res) => {
 };
 
 // ==========================================
-// 4. DASHBOARD KPI DEL TALLER (Backoffice)
+// 4. DASHBOARD KPI DEL TALLER
 // ==========================================
 
-// GET /api/taller/dashboard
 export const obtenerDashboardKPI = async (_req, res) => {
   try {
     const inicioMes = new Date();

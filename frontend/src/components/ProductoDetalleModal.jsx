@@ -5,11 +5,12 @@ import {
   FileCode2,
   Package,
   Layers,
-  Check,
   Minus,
   Plus,
+  Shield,
 } from "lucide-react";
 import { resolverMediaUrl } from "../api/client";
+import { useAuth } from "../context/AuthContext";
 
 const COLORES_SUGERIDOS = [
   "Negro Mate",
@@ -27,6 +28,7 @@ const ACABADOS = [
 ];
 
 export default function ProductoDetalleModal({ producto, onClose, onAgregar }) {
+  const { esAdmin } = useAuth();
   const [colorElegido, setColorElegido] = useState(COLORES_SUGERIDOS[0]);
   const [acabado, setAcabado] = useState("CRUDO");
   const [cantidad, setCantidad] = useState(1);
@@ -104,9 +106,20 @@ export default function ProductoDetalleModal({ producto, onClose, onAgregar }) {
                 {producto.descripcion}
               </p>
 
-              {esDigital ? (
+              {esAdmin ? (
+                <div className="p-3.5 rounded-xl bg-dominant border border-surface-border text-xs text-muted flex items-start gap-2.5">
+                  <Shield className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                  <p>
+                    Vista de administrador: puedes editar precio, imagen o
+                    disponibilidad de este producto directamente desde el
+                    catálogo.
+                  </p>
+                </div>
+              ) : esDigital ? (
                 <div className="p-3 rounded-lg bg-dominant border border-surface-border text-xs text-muted space-y-1">
-                  <p className="font-semibold text-ink">Entrega digital inmediata</p>
+                  <p className="font-semibold text-ink">
+                    Entrega digital inmediata
+                  </p>
                   <p>
                     El archivo 3D queda disponible en tu Biblioteca Digital una
                     vez verificado el pago.
@@ -187,19 +200,21 @@ export default function ProductoDetalleModal({ producto, onClose, onAgregar }) {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={handleConfirmar}
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-accent hover:bg-accent-hover text-dominant font-semibold text-sm transition-colors cursor-pointer"
-            >
-              <ShoppingCart className="w-4 h-4" />
-              <span>
-                Agregar al carrito — Bs.{" "}
-                {(
-                  Number(producto.precioBase) * (esDigital ? 1 : cantidad)
-                ).toFixed(2)}
-              </span>
-            </button>
+            {!esAdmin && (
+              <button
+                type="button"
+                onClick={handleConfirmar}
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-accent hover:bg-accent-hover text-dominant font-semibold text-sm transition-colors cursor-pointer"
+              >
+                <ShoppingCart className="w-4 h-4" />
+                <span>
+                  Agregar al carrito — Bs.{" "}
+                  {(
+                    Number(producto.precioBase) * (esDigital ? 1 : cantidad)
+                  ).toFixed(2)}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -12,11 +12,16 @@ import { verificarToken, requerirRol } from "../middlewares/auth.middleware.js";
 
 const router = Router();
 
-// Rutas de Cliente (y Admin-Diseñador)
-router.post("/", verificarToken, crearPedido);
-router.get("/mios", verificarToken, listarMisPedidos);
-router.get("/biblioteca", verificarToken, listarBibliotecaDigital);
-router.get("/:pedidoId/descargar/:productoId", verificarToken, descargarArchivoDigital);
+// Rutas exclusivas de Cliente
+router.post("/", verificarToken, requerirRol("CLIENTE"), crearPedido);
+router.get("/mios", verificarToken, requerirRol("CLIENTE"), listarMisPedidos);
+router.get("/biblioteca", verificarToken, requerirRol("CLIENTE"), listarBibliotecaDigital);
+router.get(
+  "/:pedidoId/descargar/:productoId",
+  verificarToken,
+  requerirRol("CLIENTE"),
+  descargarArchivoDigital
+);
 
 // Rutas exclusivas de Admin-Diseñador
 router.get("/", verificarToken, requerirRol("ADMIN_DISENADOR"), listarTodosPedidos);

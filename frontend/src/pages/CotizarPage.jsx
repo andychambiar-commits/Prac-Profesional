@@ -54,7 +54,7 @@ export default function CotizarPage() {
   const { setCotizacionActiva } = useCart();
   const navigate = useNavigate();
 
-  const [tab, setTab] = useState("impresion"); // impresion | diseno | mias | admin
+  const [tab, setTab] = useState(esAdmin ? "admin" : "impresion");
   const [materiales, setMateriales] = useState([]);
   const [misCotizaciones, setMisCotizaciones] = useState([]);
   const [todasCotizaciones, setTodasCotizaciones] = useState([]);
@@ -86,6 +86,12 @@ export default function CotizarPage() {
   // Modal Admin presupuestar
   const [cotizacionPresupuestar, setCotizacionPresupuestar] = useState(null);
 
+  useEffect(() => {
+    if (esAdmin) {
+      setTab("admin");
+    }
+  }, [esAdmin]);
+
   const mostrarAviso = (msg) => {
     setNotificacion(msg);
     setTimeout(() => setNotificacion(""), 3200);
@@ -104,14 +110,14 @@ export default function CotizarPage() {
   }, [formImp.materialId]);
 
   const cargarMisCotizaciones = useCallback(async () => {
-    if (!usuario) return;
+    if (!usuario || esAdmin) return;
     try {
       const { data } = await api.get("/cotizaciones/mias");
       setMisCotizaciones(data);
     } catch {
       setError("No se pudo cargar tu historial de cotizaciones.");
     }
-  }, [usuario]);
+  }, [usuario, esAdmin]);
 
   const cargarTodasAdmin = useCallback(async () => {
     if (!esAdmin) return;
@@ -130,15 +136,14 @@ export default function CotizarPage() {
   }, [cargarMateriales]);
 
   useEffect(() => {
-    if (tab === "mias") cargarMisCotizaciones();
-    if (tab === "admin") cargarTodasAdmin();
-  }, [tab, cargarMisCotizaciones, cargarTodasAdmin]);
+    if (tab === "mias" && !esAdmin) cargarMisCotizaciones();
+    if (tab === "admin" && esAdmin) cargarTodasAdmin();
+  }, [tab, esAdmin, cargarMisCotizaciones, cargarTodasAdmin]);
 
   const materialesFiltrados = filtroTec
     ? materiales.filter((m) => m.tecnologia === filtroTec)
     : materiales;
 
-  // Enviar cotización automática
   const handleCotizarImpresion = async (e) => {
     e.preventDefault();
     setError("");
@@ -173,7 +178,6 @@ export default function CotizarPage() {
     }
   };
 
-  // Enviar solicitud de diseño a medida
   const handleSolicitarDiseno = async (e) => {
     e.preventDefault();
     setError("");
@@ -210,7 +214,6 @@ export default function CotizarPage() {
     }
   };
 
-  // Aprobar o rechazar cotización (Cliente)
   const handleResponder = async (cotizacionId, estado) => {
     setError("");
     try {
@@ -224,7 +227,6 @@ export default function CotizarPage() {
         setResultadoImp(data.cotizacion);
       }
       cargarMisCotizaciones();
-      if (esAdmin) cargarTodasAdmin();
     } catch (err) {
       setError(
         err.response?.data?.message || "No se pudo actualizar la cotización."
@@ -232,37 +234,34 @@ export default function CotizarPage() {
     }
   };
 
-  // Enviar cotización aprobada al carrito híbrido
   const handleLlevarAlCarrito = (cot) => {
     setCotizacionActiva(cot);
     navigate("/carrito");
   };
 
-  const pestanas = [
-    { id: "impresion", etiqueta: "Cotizar Impresión 3D", icon: Calculator },
-    { id: "diseno", etiqueta: "Diseño a Medida", icon: PenTool },
-    ...(usuario
-      ? [{ id: "mias", etiqueta: "Mis Cotizaciones", icon: ClipboardList }]
-      : []),
-    ...(esAdmin
-      ? [{ id: "admin", etiqueta: "Bandeja Admin", icon: Inbox }]
-      : []),
-  ];
+  const pestanas = esAdmin
+    ? [{ id: "admin", etiqueta: "Bandeja de Cotizaciones", icon: Inbox }]
+    : [
+        { id: "impresion", etiqueta: "Cotizar Impresión 3D", icon: Calculator },
+        { id: "diseno", etiqueta: "Diseño a Medida", icon: PenTool },
+        ...(usuario
+          ? [{ id: "mias", etiqueta: "Mis Cotizaciones", icon: ClipboardList }]
+          : []),
+      ];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      {/* Encabezado */}
       <div className="space-y-1">
         <h1 className="text-2xl sm:text-3xl font-bold text-ink">
-          Cotización y Diseño 3D
+          {esAdmin ? "Gestión de Cotizaciones" : "Cotización y Diseño 3D"}
         </h1>
         <p className="text-sm text-muted">
-          Calcula el costo instantáneo de tus archivos STL/GCODE o solicita un
-          modelado personalizado.
+          {esAdmin
+            ? "Revisa solicitudes de diseño a medida, ajusta presupuestos y haz seguimiento a aprobaciones."
+            : "Calcula el costo instantáneo de tus archivos STL/GCODE o solicita un modelado personalizado."}
         </p>
       </div>
 
-      {/* Aviso si no inició sesión */}
       {!usuario && (
         <div className="rounded-xl bg-secondary border border-accent/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-sm text-ink">
@@ -282,7 +281,6 @@ export default function CotizarPage() {
         </div>
       )}
 
-      {/* Notificaciones */}
       {notificacion && (
         <div className="flex items-center gap-2 p-3 rounded-xl bg-secondary border border-accent/50 text-ink text-sm">
           <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
@@ -297,7 +295,6 @@ export default function CotizarPage() {
         </div>
       )}
 
-      {/* Selector de pestañas (Superficie secundaria 30%) */}
       <div className="flex flex-wrap gap-2 p-1.5 rounded-xl bg-secondary border border-surface-border">
         {pestanas.map(({ id, etiqueta, icon: Icon }) => {
           const activa = tab === id;
@@ -321,12 +318,9 @@ export default function CotizarPage() {
         })}
       </div>
 
-      {/* ==================================================
-          TAB 1: COTIZADOR AUTOMÁTICO DE IMPRESIÓN
-         ================================================== */}
-      {tab === "impresion" && (
+      {/* TAB 1: COTIZADOR AUTOMÁTICO (SOLO CLIENTE/INVITADO) */}
+      {!esAdmin && tab === "impresion" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Formulario */}
           <form
             onSubmit={handleCotizarImpresion}
             className="lg:col-span-7 rounded-2xl bg-secondary border border-surface-border p-6 space-y-5"
@@ -338,7 +332,6 @@ export default function CotizarPage() {
               </h2>
             </div>
 
-            {/* Zona de archivo 3D */}
             <div className="space-y-1.5">
               <label className="text-xs font-medium uppercase tracking-wider text-muted">
                 Archivo 3D (.stl, .gcode, .3mf, .obj)
@@ -375,7 +368,6 @@ export default function CotizarPage() {
               </label>
             </div>
 
-            {/* Tecnología y Material */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium uppercase tracking-wider text-muted">
@@ -430,7 +422,6 @@ export default function CotizarPage() {
               </div>
             </div>
 
-            {/* Altura de capa y Relleno */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium uppercase tracking-wider text-muted">
@@ -480,7 +471,6 @@ export default function CotizarPage() {
               </div>
             </div>
 
-            {/* Notas opcionales */}
             <div className="space-y-1.5">
               <label className="text-xs font-medium uppercase tracking-wider text-muted">
                 Notas técnicas (opcional)
@@ -590,7 +580,6 @@ export default function CotizarPage() {
                   </div>
                 </div>
 
-                {/* Acciones de aprobación inmediata */}
                 <div className="space-y-2 pt-2">
                   {resultadoImp.estado === "COTIZADO" && (
                     <div className="grid grid-cols-2 gap-2">
@@ -634,10 +623,8 @@ export default function CotizarPage() {
         </div>
       )}
 
-      {/* ==================================================
-          TAB 2: SOLICITUD DE DISEÑO 3D A MEDIDA
-         ================================================== */}
-      {tab === "diseno" && (
+      {/* TAB 2: DISEÑO A MEDIDA (SOLO CLIENTE/INVITADO) */}
+      {!esAdmin && tab === "diseno" && (
         <div className="max-w-3xl rounded-2xl bg-secondary border border-surface-border p-6 sm:p-8 space-y-6">
           <div className="space-y-1 border-b border-surface-border pb-4">
             <h2 className="text-lg font-bold text-ink">
@@ -728,10 +715,8 @@ export default function CotizarPage() {
         </div>
       )}
 
-      {/* ==================================================
-          TAB 3: MIS COTIZACIONES (CLIENTE)
-         ================================================== */}
-      {tab === "mias" && (
+      {/* TAB 3: MIS COTIZACIONES (SOLO CLIENTE) */}
+      {!esAdmin && tab === "mias" && (
         <div className="space-y-4">
           {misCotizaciones.length === 0 ? (
             <div className="rounded-2xl bg-secondary border border-surface-border p-12 text-center space-y-2">
@@ -746,114 +731,114 @@ export default function CotizarPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {misCotizaciones.map((cot) => (
-                <article
-                  key={cot.id}
-                  className="rounded-xl bg-secondary border border-surface-border p-5 flex flex-col justify-between space-y-4"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-ink">
-                          #{cot.id}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-dominant border border-surface-border text-[11px] text-muted">
-                          {cot.tipo === "IMPRESION"
-                            ? "Impresión 3D"
-                            : "Diseño a Medida"}
+              {misCotizaciones.map((cot, idx) => {
+                const numeroCliente = misCotizaciones.length - idx;
+                return (
+                  <article
+                    key={cot.id}
+                    className="rounded-xl bg-secondary border border-surface-border p-5 flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-ink">
+                            Cotización #{numeroCliente}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-dominant border border-surface-border text-[11px] text-muted">
+                            {cot.tipo === "IMPRESION"
+                              ? "Impresión 3D"
+                              : "Diseño a Medida"}
+                          </span>
+                        </div>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold uppercase ${
+                            ESTILOS_ESTADO[cot.estado]
+                          }`}
+                        >
+                          {cot.estado}
                         </span>
                       </div>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold uppercase ${
-                          ESTILOS_ESTADO[cot.estado]
-                        }`}
-                      >
-                        {cot.estado}
-                      </span>
-                    </div>
 
-                    {cot.descripcion && (
-                      <p className="text-sm text-ink leading-relaxed">
-                        {cot.descripcion}
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap gap-3 text-xs text-muted">
-                      {cot.material && (
-                        <span className="inline-flex items-center gap-1">
-                          <Layers className="w-3.5 h-3.5 text-accent" />
-                          {cot.material.nombre} ({cot.material.color})
-                        </span>
+                      {cot.descripcion && (
+                        <p className="text-sm text-ink leading-relaxed">
+                          {cot.descripcion}
+                        </p>
                       )}
-                      {cot.pesoEstimadoG && (
-                        <span className="inline-flex items-center gap-1">
-                          <Scale className="w-3.5 h-3.5 text-accent" />
-                          {Number(cot.pesoEstimadoG).toFixed(1)} g
-                        </span>
-                      )}
-                      {cot.tiempoEstimadoMin && (
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-accent" />
-                          {formatearMinutos(cot.tiempoEstimadoMin)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
 
-                  <div className="pt-3 border-t border-surface-border flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] uppercase text-muted">
-                        Presupuesto
-                      </p>
-                      <p className="text-lg font-bold text-ink">
-                        {cot.precioFinal
-                          ? `Bs. ${Number(cot.precioFinal).toFixed(2)}`
-                          : "Pendiente"}
-                      </p>
-                    </div>
-
-                    {cot.estado === "COTIZADO" && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleResponder(cot.id, "RECHAZADO")}
-                          className="flex items-center gap-1 px-3 py-2 rounded-lg bg-dominant border border-surface-border text-muted hover:text-red-400 text-xs font-semibold cursor-pointer"
-                        >
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>Rechazar</span>
-                        </button>
-                        <button
-                          onClick={() => handleResponder(cot.id, "APROBADO")}
-                          className="flex items-center gap-1 px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-dominant text-xs font-semibold cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Aprobar</span>
-                        </button>
+                      <div className="flex flex-wrap gap-3 text-xs text-muted">
+                        {cot.material && (
+                          <span className="inline-flex items-center gap-1">
+                            <Layers className="w-3.5 h-3.5 text-accent" />
+                            {cot.material.nombre} ({cot.material.color})
+                          </span>
+                        )}
+                        {cot.pesoEstimadoG && (
+                          <span className="inline-flex items-center gap-1">
+                            <Scale className="w-3.5 h-3.5 text-accent" />
+                            {Number(cot.pesoEstimadoG).toFixed(1)} g
+                          </span>
+                        )}
+                        {cot.tiempoEstimadoMin && (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-accent" />
+                            {formatearMinutos(cot.tiempoEstimadoMin)}
+                          </span>
+                        )}
                       </div>
-                    )}
+                    </div>
 
-                    {cot.estado === "APROBADO" && (
-                      <button
-                        onClick={() => handleLlevarAlCarrito(cot)}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-dominant text-xs font-semibold cursor-pointer"
-                      >
-                        <ShoppingCart className="w-3.5 h-3.5" />
-                        <span>Llevar al carrito</span>
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
+                    <div className="pt-3 border-t border-surface-border flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-[11px] uppercase text-muted">
+                          Presupuesto
+                        </p>
+                        <p className="text-lg font-bold text-ink">
+                          {cot.precioFinal
+                            ? `Bs. ${Number(cot.precioFinal).toFixed(2)}`
+                            : "Pendiente"}
+                        </p>
+                      </div>
+
+                      {cot.estado === "COTIZADO" && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleResponder(cot.id, "RECHAZADO")}
+                            className="flex items-center gap-1 px-3 py-2 rounded-lg bg-dominant border border-surface-border text-muted hover:text-red-400 text-xs font-semibold cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Rechazar</span>
+                          </button>
+                          <button
+                            onClick={() => handleResponder(cot.id, "APROBADO")}
+                            className="flex items-center gap-1 px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-hover text-dominant text-xs font-semibold cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Aprobar</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {cot.estado === "APROBADO" && (
+                        <button
+                          onClick={() => handleLlevarAlCarrito(cot)}
+                          className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-dominant text-xs font-semibold cursor-pointer"
+                        >
+                          <ShoppingCart className="w-3.5 h-3.5" />
+                          <span>Llevar al carrito</span>
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>
       )}
 
-      {/* ==================================================
-          TAB 4: BANDEJA DE COTIZACIONES (ADMIN-DISEÑADOR)
-         ================================================== */}
-      {tab === "admin" && esAdmin && (
+      {/* TAB 4: BANDEJA DE COTIZACIONES (SOLO ADMIN-DISEÑADOR) */}
+      {esAdmin && tab === "admin" && (
         <div className="space-y-4">
-          {/* Filtro por estado */}
           <div className="flex flex-wrap items-center gap-2">
             {["", "PENDIENTE", "COTIZADO", "APROBADO", "RECHAZADO"].map(
               (est) => (
@@ -970,7 +955,6 @@ export default function CotizarPage() {
         </div>
       )}
 
-      {/* Modal Admin */}
       <PresupuestarModal
         cotizacion={cotizacionPresupuestar}
         materiales={materiales}
@@ -978,7 +962,6 @@ export default function CotizarPage() {
         onGuardado={() => {
           mostrarAviso("Presupuesto enviado al cliente.");
           cargarTodasAdmin();
-          cargarMisCotizaciones();
         }}
       />
     </div>
